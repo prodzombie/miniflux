@@ -94,7 +94,7 @@ func GenerateStylesheetsBundles() error {
 	for bundleName, srcFiles := range bundles {
 		var buffer bytes.Buffer
 
-		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css") {
+		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css") {
 			fileData, err := stylesheetFiles.ReadFile(srcFile)
 			if err != nil {
 				return err
@@ -123,6 +123,7 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 		"app": {
 			"js/touch_handler.js",
 			"js/keyboard_handler.js",
+			"js/reading.js",
 			"js/app.js",
 		},
 		"service-worker": {

@@ -291,6 +291,7 @@ function goToPage(page, reloadOnFail = false) {
     const element = document.querySelector(`:is(a, button)[data-page=${page}]`);
 
     if (element) {
+        rememberReadingOrigin(element);
         document.location.href = element.href;
     } else if (reloadOnFail) {
         reloadPageAtTop();
@@ -546,7 +547,7 @@ function markPageAsReadAction() {
 
     updateEntriesStatus(entryIDs, "read", () => {
         const element = document.querySelector(":is(a, button)[data-action=markPageAsRead]");
-        const showOnlyUnread = element?.dataset.showOnlyUnread || false;
+        const showOnlyUnread = element?.dataset.showOnlyUnread === "1";
 
         if (showOnlyUnread) {
             reloadPageAtTop();
@@ -851,7 +852,8 @@ function openCommentLinkAction(openLinkInCurrentTab) {
 function openSelectedItemAction() {
     const currentItemLink = document.querySelector(".current-item .item-title a");
     if (currentItemLink) {
-        window.location.href = currentItemLink.getAttribute("href");
+        rememberReadingOrigin(currentItemLink);
+        window.location.href = currentItemLink.href;
     }
 }
 
