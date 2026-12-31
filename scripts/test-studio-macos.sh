@@ -13,12 +13,13 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
     echo "A complete Miniflux checkout is required." >&2
     exit 1
 }
-for command in go gofmt node docker rsync openssl curl; do
+for command in go gofmt node npm docker rsync openssl curl golangci-lint make; do
     command -v "$command" >/dev/null || { echo "Missing $command" >&2; exit 1; }
 done
 unset STUDIO_TEST_DATABASE_URL DATABASE_URL TEST_DATABASE_URL PGHOST PGPORT PGDATABASE PGSERVICE PGPASSWORD
 unset PGUSER PGOPTIONS GOFLAGS MAKEFLAGS GITHUB_TOKEN
 export GOWORK=off
+node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || { echo "Node 22 or later required" >&2; exit 1; }
 work=$(mktemp -d "/tmp/miniflux-studio.XXXXXXXX")
 container=
 server=
@@ -36,12 +37,11 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 artifacts=$(mktemp -d "${ARTIFACT_PATH:-/tmp}/studio-results.XXXXXXXX")
 echo "Verification artifacts in $artifacts"
-rsync -a --safe-links --exclude=.git --exclude=node_modules --exclude=.env \
-    "$root/" "$work/src/"
+mkdir "$work/src"
+for item in .golangci.yml Makefile go.mod go.sum main.go internal client packaging tests; do
+    rsync -a --safe-links --exclude=.env --exclude=node_modules "$root/$item" "$work/src/"
+done
 cd "$work/src"
-gofmt -d -e . > "$artifacts/gofmt.diff"
-gofmt -w -e .
-echo "Formatted a private copy. Diff saved in $artifacts/gofmt.diff"
 
 failed=0
 check() {
@@ -57,7 +57,12 @@ check() {
     fi
 }
 
-# Adapt Deno.test registration in this process only.
+check gofmt gofmt -d -e .
+cp "$artifacts/gofmt.log" "$artifacts/gofmt.diff"
+if [[ -s "$artifacts/gofmt.diff" ]]; then
+    failed=1
+    gofmt -w -e .
+fi
 cat > "$work/register.mjs" <<'JS'
 import test from "node:test";
 globalThis.Deno = {test};
@@ -65,14 +70,21 @@ JS
 check js node --import "$work/register.mjs" --test tests/*.test.mjs internal/ui/static/reading.test.mjs
 check unit make test
 check vet go vet ./...
-check lint golangci-lint run
-go build -o "$work/miniflux" .
+check lint make lint
+check indexing go test ./internal/storage -run '^$' -bench '^BenchmarkStudioIndex$' -benchtime=3x -count=3 -benchmem
+check build go build -o "$work/miniflux" .
+[[ -x "$work/miniflux" ]] || exit 1
 
-# Docker assigns a free loopback port. All SQL runs inside this disposable
-# container or against its private URL, never via the upstream dropdb target.
 pgpass=$(openssl rand -hex 24)
-endpoint=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
-[[ "$endpoint" == unix://* ]] || { echo "Use a local Docker context on this Mac" >&2; exit 1; }
+if [[ -n "${DOCKER_CONTEXT:-}" || -z "${DOCKER_HOST:-}" ]]; then
+    endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+else
+    endpoint=$DOCKER_HOST
+fi
+[[ "$endpoint" == unix:///* ]] || { echo "Use a local Docker context on this Mac" >&2; exit 1; }
+unset DOCKER_CONTEXT
+export DOCKER_HOST="$endpoint"
+check linux-amd64 docker build --platform linux/amd64 -f packaging/docker/alpine/Dockerfile .
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
     --env "POSTGRES_PASSWORD=$pgpass" --env POSTGRES_DB=studio_smoke \
     "${STUDIO_POSTGRES_IMAGE:-postgres:17-alpine}")
@@ -114,21 +126,23 @@ curl --noproxy '*' -fsS "$base/healthcheck" >/dev/null
 check remigrate env -i "PATH=$PATH" "HOME=$work" "DATABASE_URL=$db/studio_smoke?sslmode=disable" "$work/miniflux" -migrate
 pg <<'SQL'
 BEGIN;
+UPDATE users SET theme='system_sans_serif',timezone='Europe/Rome',language='en_US' WHERE username='studio';
+INSERT INTO users (username,password,theme,timezone,language) SELECT 'other',password,theme,timezone,language FROM users WHERE username='studio';
 INSERT INTO categories (user_id,title) SELECT id,'Studio fixtures' FROM users WHERE username='studio';
 INSERT INTO feeds (user_id,category_id,feed_url,site_url,title,disabled)
 SELECT user_id,id,'https://example.invalid/rss','https://example.invalid','Studio feed',true
 FROM categories WHERE title='Studio fixtures';
-INSERT INTO entries (user_id,feed_id,hash,title,url,published_at,content,author,tags,reading_time,language,comments_url)
+INSERT INTO entries (user_id,feed_id,hash,title,url,published_at,changed_at,content,author,tags,reading_time,language,comments_url)
 SELECT user_id,id,md5(n::text),'Field notes part ' || n,'https://example.invalid/' || n,
-    now()-n*interval '1 minute','<p>Text for chapter ' || n || '</p>',
+    now()-n*interval '1 minute',now(),'<p>Text for chapter ' || n || '</p>',
     'Ada',ARRAY['Books'],1,'en',''
 FROM feeds CROSS JOIN generate_series(1,3) AS n WHERE title='Studio feed';
-UPDATE entries SET content='<p>Revised chapter 1</p>' WHERE title='Field notes part 1';
+UPDATE entries SET content='<p>Revised chapter 1</p><p>A winter walk along the river, from the old railway bridge to the floodplain.</p><pre><code class="language-go">func main() { println(42) }</code></pre>' WHERE title='Field notes part 1';
 COMMIT;
 SQL
 
 check studio-db env "STUDIO_TEST_DATABASE_URL=$db/studio_smoke?sslmode=disable" \
-    go test -count=1 -run '^TestStudioWorkflow$' ./internal/storage
+    go test -count=1 -run '^TestStudio' ./internal/storage
 
 for modules in "${PLAYWRIGHT_NODE_MODULES:-}" "$root/node_modules" "$root/../node_modules"; do
     if [[ -n "$modules" && -d "$modules/playwright" ]]; then
@@ -137,13 +151,13 @@ for modules in "${PLAYWRIGHT_NODE_MODULES:-}" "$root/node_modules" "$root/../nod
     fi
 done
 if [[ ! -d node_modules/playwright ]]; then
-    # Keep browser dependencies outside the user's checkout.
-    npm install --prefix "$work" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+    npm install --prefix "$work" --ignore-scripts --no-audit --no-fund playwright@1.65.1
     "$work/node_modules/.bin/playwright" install chromium webkit
 fi
-check browsers env "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
-# Keep the synthetic rows out of both the integration suites and the browser fixtures.
-for size in 10000 100000; do
+check offline-browser node tests/studio_offline_browser.mjs
+check browsers env "STUDIO_ARTIFACTS=$artifacts" "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
+check epub epubcheck "$artifacts/edition.epub"
+for size in 1000 10000 100000; do
     pg -v volume="$size" -f - < tests/studio-benchmark.sql > "$artifacts/bench-$size.log"
 done
 exit "$failed"
