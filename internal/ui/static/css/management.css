@@ -150,31 +150,65 @@
     overflow-wrap: anywhere;
 }
 
-.settings-subnav,
-.feed-subnav {
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
+.section-menu {
+    border-block: 1px solid var(--line);
+    margin-block-end: 1rem;
 }
 
-.page-header :is(.settings-subnav, .feed-subnav) > ul {
+.section-menu > summary, .section-menu > summary span {
     display: flex;
-    flex-wrap: nowrap;
-    gap: 0.25rem 0.75rem;
-    width: max-content;
-    min-width: 100%;
-    margin: 0;
-    padding: 0;
+    align-items: center;
+    gap: .625rem;
+}
+
+.section-menu > summary {
+    justify-content: space-between;
+    min-height: 48px;
+    padding-inline: .5rem;
     list-style: none;
+    font-weight: 600;
+    font-size: .9375rem;
 }
 
-.page-header :is(.settings-subnav, .feed-subnav) > ul > li > a[aria-current] {
+.section-menu > summary::-webkit-details-marker { display: none; }
+.section-menu > summary > .icon { width: 1rem; color: var(--muted); }
+.section-menu[open] > summary > .icon { transform: rotate(180deg); }
+.section-menu > ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    column-gap: 1rem;
+    list-style: none;
+    padding-block: .375rem;
+    border-top: 1px solid var(--line);
+}
+.section-menu li :is(a, button) {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+    min-height: 46px;
+    width: 100%;
+    padding-inline: .5rem;
+    font: 500 .9375rem/1.35 var(--font-family);
+    text-align: start;
     color: var(--ink);
-    font-weight: 700;
-    text-decoration: underline 2px;
-    text-underline-offset: 0.5em;
+    border: 0;
+    border-radius: .5rem;
 }
+.section-menu li .icon { color: var(--muted); }
+.section-menu li :is(a, button):hover, .section-menu li [aria-current] { background: var(--subtle); }
+.section-menu li [aria-current] { font-weight: 650; }
+.section-menu li [aria-current]::after { content: "✓"; margin-inline-start: auto; }
 
+.feed-list-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-block-end: .75rem;
+}
+.feed-list-title h1 { margin: 0; }
+.feed-list-title .feed-add-link { color: var(--ink); }
 .feed-add-link,
 .category-create-link {
     padding-inline: 0.7rem;

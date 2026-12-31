@@ -64,10 +64,29 @@ func TestNavigation(t *testing.T) {
 	if !strings.Contains(list.Find(".unread-hero").Text(), "Da leggere") {
 		t.Error("missing Italian heading")
 	}
+	data["menu"] = "feeds"
+	feeds := render("feeds")
+	if feeds.Find(".feed-list-title a[href='/rss/subscribe']").Length() != 1 ||
+		feeds.Find(".feed-subnav details form[action='/rss/feeds/refresh'] input[value=form_token]").Length() != 1 {
+		t.Error("adding a feed must be a direct action and refresh must retain its token")
+	}
+	data["feed"] = &model.Feed{ID: 31, Title: "Demo"}
+	data["category"] = &model.Category{ID: 42, Title: "News"}
+	data["total"] = 0
+	for _, view := range []string{"edit_feed", "category_feeds"} {
+		doc := render(view)
+		if doc.Find(".feed-subnav details.section-menu [data-confirm]").Length() != 1 {
+			t.Errorf("%s must keep its confirmation action in the feed menu", view)
+		}
+	}
 	data["menu"] = "settings"
 	data["sessions"] = []model.WebSession{{ID: "this"}, {ID: "other"}}
 	data["currentSessionID"] = "this"
 	sessions := render("sessions")
+	if sessions.Find(".settings-subnav .section-menu > summary").Length() != 1 ||
+		sessions.Find(".section-menu > ul a[href='/rss/sessions']").Length() != 1 {
+		t.Error("session settings must remain reachable through a native disclosure")
+	}
 	if sessions.Find(".current-session").Length() != 1 || sessions.Find(".current-session [data-confirm]").Length() != 0 ||
 		sessions.Find(".account-record [data-url='/rss/sessions/other/remove']").Length() != 1 {
 		t.Error("only other sessions should have a removal action")

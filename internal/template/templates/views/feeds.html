@@ -2,8 +2,11 @@
 
 {{ define "page_header"}}
 <section class="page-header" aria-labelledby="page-header-title">
-    <h1 id="page-header-title">{{ t "page.feeds.title" }} ({{ .total }})</h1>
-    {{ template "feed_menu" dict "csrf" .csrf }}
+    <div class="feed-list-title">
+        <h1 id="page-header-title">{{ t "page.feeds.title" }} ({{ .total }})</h1>
+        <a class="page-link feed-add-link" href="{{ routePath "/subscribe" }}">{{ icon "add-feed" }}{{ t "menu.add_feed" }}</a>
+    </div>
+    {{ template "feed_menu" dict "csrf" .csrf "feedList" true }}
 </section>
 {{ end }}
 

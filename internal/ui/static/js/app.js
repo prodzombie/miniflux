@@ -472,7 +472,7 @@ async function handleEntryShareAction() {
 
 function initializeMenus() {
     function closeOutside(event) {
-        document.querySelectorAll(".actions-menu[open]").forEach((menu) => {
+        document.querySelectorAll(".actions-menu[open], .section-menu[open]").forEach((menu) => {
             if (!menu.contains(event.target)) menu.open = false;
         });
     }
@@ -481,7 +481,7 @@ function initializeMenus() {
     document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
-        const menu = document.querySelector(".actions-menu[open]");
+        const menu = document.querySelector(".actions-menu[open], .section-menu[open]");
         if (menu) {
             menu.open = false;
             menu.querySelector("summary").focus();
@@ -496,10 +496,13 @@ function initializeMenus() {
         menu.classList.toggle("above", available < menu.querySelector("ul").offsetHeight && bounds.top > available);
     }, true);
 
-    document.querySelectorAll(".settings-subnav a, .feed-subnav a").forEach((link) => {
-        if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+    document.querySelectorAll(".section-menu a[href]:not([data-confirm], [href^=\"#\"])").forEach((link) => {
+        if (link.pathname !== location.pathname) return;
+        link.setAttribute("aria-current", "page");
+        const summary = link.closest(".section-menu")?.querySelector("summary span");
+        if (summary) summary.replaceChildren(...link.cloneNode(true).childNodes);
     });
-    document.querySelectorAll(".settings-subnav, .feed-subnav, .unread-categories").forEach((nav) => {
+    document.querySelectorAll(".unread-categories").forEach((nav) => {
         const active = nav.querySelector("[aria-current=page]");
         if (active) nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - active.offsetWidth) / 2;
     });

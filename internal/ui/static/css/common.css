@@ -185,7 +185,7 @@ h3 { font-size: 1.0625rem; }
     inset-inline-end: 0;
     inset-block-start: 100%;
     width: max-content;
-    min-width: min(11rem, 75vw);
+    min-width: min(14rem, 75vw);
     max-width: min(20rem, 100vw - 2 * var(--gutter));
     max-height: min(55dvh, 24rem);
     overflow: auto;
@@ -195,8 +195,8 @@ h3 { font-size: 1.0625rem; }
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 12%);
     font: 500 .875rem/1.4 var(--font-family);
 }
 .actions-menu.above > ul { inset-block: auto 100%; }
@@ -212,7 +212,12 @@ h3 { font-size: 1.0625rem; }
     padding: 8px 12px;
 }
 .actions-menu > ul :is(a, button):hover { background: var(--subtle); }
-.actions-menu [aria-current] { font-weight: 700; }
+.actions-menu [aria-current] { font-weight: 700; background: var(--subtle); }
+.actions-menu > ul :focus-visible { outline-offset: -2px; }
+.actions-menu > ul .icon { color: var(--muted); }
+@media (max-width: 560px) {
+    .actions-menu > ul :is(a, button):not(.confirm button) { min-height: 48px; font-size: .9375rem; }
+}
 
 .page-header { margin-block: 28px 20px; }
 .page-header h1 { margin-bottom: 12px; }
