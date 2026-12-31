@@ -1,4 +1,4 @@
-// The reader runs on every page, including pages without an open article.
+// SPDX-License-Identifier: Apache-2.0
 (() => {
     "use strict";
 
@@ -25,8 +25,6 @@
         return Object.hasOwn(aliases, key) ? aliases[key] : key;
     }
 
-    // Match complete strings and comments before words. Emit only source text and
-    // fixed CSS classes. Unknown languages retain the original plain text.
     function tokenize(source, lang) {
         if (!Object.hasOwn(keywords, lang) || source.length > 250000) return [["", source]];
         const words = new Set(keywords[lang].split(" "));
@@ -67,8 +65,6 @@
         return tokens;
     }
 
-    // Resolve the quote against the current article, giving more weight to
-    // matching context than to its previous position after a feed edit.
     function locateQuote(text, anchor) {
         if (!anchor.quote) return -1;
         const prefix = anchor.prefix || "";
@@ -92,7 +88,7 @@
 
     const S = globalThis.Studio;
     if (!S) return;
-    S.readerHelpers = {tokenize, locateQuote, language};
+    S.readerHelpers = {tokenize, locateQuote, language, markdown, record, flushActivity};
     const {t, el, button} = S;
     const zenTitle = t("Zen mode", "Modalità Zen");
     const notesTitle = t("Highlights & notes", "Evidenziazioni e note");
@@ -159,7 +155,8 @@
                 await S.set(id, {starred: !starred});
                 setStarredButtonState(control, starred ? "unstar" : "star");
             }
-            const message = control.dataset[action === "status" ? (status === "read" ? "toastUnread" : "toastRead") : (starred ? "toastUnstar" : "toastStar")];
+            const message = control.dataset[action === "status" ? (status === "read" ? "toastUnread" : "toastRead") : (starred ? "toastUnstar" : "toastStar")]
+                || control.dataset[action === "status" ? (status === "read" ? "labelUnread" : "labelRead") : (starred ? "labelUnstar" : "labelStar")];
             if (swipe) {
                 const applied = control.dataset.value;
                 lastSwipe = () => {
@@ -241,7 +238,7 @@
         input.focus();
         render();
         S.load().then(() => {
-            const categories = new Map(S.entries.map(entry => [entry.category_id, entry.category]));
+            const categories = new Map(S.feeds.map(feed => [feed.category_id, feed.category]));
             const base = S.base;
             for (const [id, name] of categories) {
                 commands.push([name, () => location.assign(base + "/category/" + id + "/entries/all"), t("Category", "Categoria")]);
@@ -294,8 +291,8 @@
             });
             return el("fieldset", {}, el("legend", {}, article ? t("Article", "Articolo") : t("List", "Elenco")), row(...fields));
         });
-        const track = el("input", {type: "checkbox", checked: S.pref("tracking", false)});
-        track.addEventListener("change", () => S.toggleTracking(track.checked));
+        const track = el("input", {type: "checkbox", checked: tracking()});
+        track.addEventListener("change", () => { track.checked = S.toggleTracking(track.checked); });
         S.show(settingsTitle, ...controls,
             el("label", {}, track, " ", t("Record active reading time and completions for statistics", "Registra tempo di lettura attiva e completamenti per le statistiche")),
             ...swipeControls);
@@ -391,17 +388,19 @@
     function selectionChanged() {
         highlight.hidden = true;
         const selection = getSelection();
-        if (!selection?.rangeCount || selection.isCollapsed) return;
+        if (!selection?.rangeCount || selection.isCollapsed || S.panel.open) return;
         const range = selection.getRangeAt(0);
         if (!S.article.contains(range.commonAncestorContainer) || !selection.toString().trim()) return;
         const {nodes, text} = textNodes();
-        const first = nodes.find(({node}) => range.intersectsNode(node));
-        const last = nodes.findLast(({node}) => range.intersectsNode(node));
-        if (!first || !last) return;
+        const selected = nodes.filter(({node}) => range.intersectsNode(node));
+        if (!selected.length) return;
+        const first = selected[0];
+        const last = selected.at(-1);
         const start = first.offset + (range.startContainer === first.node ? range.startOffset : 0);
         const end = last.offset + (range.endContainer === last.node ? range.endOffset : last.node.length);
         if (start >= end) return;
         const title = document.querySelector(".entry-header h1 a");
+        if (!title) return;
         selectedQuote = {
             entry_id: S.id, title: title.textContent.trim(), url: title.href,
             quote: text.slice(start, end), start, prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64),
@@ -414,31 +413,34 @@
     }
 
     function editNote(key, note = notes[key]) {
+        const previous = notes[key] || null;
         const body = el("textarea", {rows: 5, placeholder: t("Markdown note", "Nota in Markdown")});
         body.value = note.body;
         const tags = el("input", {value: note.tags.join(", "), placeholder: t("Tags separated by commas", "Tag separati da virgole")});
         const save = button(t("Save", "Salva"), async () => {
-            save.disabled = true;
+            save.disabled = remove.disabled = true;
             const value = {...note, body: body.value, tags: tags.value.split(",").map(tag => tag.trim()).filter(Boolean), updated: new Date().toISOString()};
             try {
-                await S.put("note", key, value);
+                await S.put("note", key, value, previous);
                 notes[key] = value;
                 if (S.article) paint();
                 S.close();
-            } catch {
-                save.disabled = false;
-                error();
+            } catch (err) {
+                save.disabled = remove.disabled = false;
+                S.warn(err);
             }
         });
         const remove = button(t("Delete", "Elimina"), async () => {
             if (!confirm(t("Delete this highlight?", "Eliminare questa evidenziazione?"))) return;
+            save.disabled = remove.disabled = true;
             try {
-                await S.remove("note", key);
+                await S.remove("note", key, previous);
                 delete notes[key];
                 if (S.article) paint();
                 S.close();
-            } catch {
-                error();
+            } catch (err) {
+                save.disabled = remove.disabled = false;
+                S.warn(err);
             }
         });
         S.show(notesTitle, el("blockquote", {}, note.quote), body, tags, row(save, notes[key] ? remove : null));
@@ -451,6 +453,7 @@
     }
 
     async function library() {
+        await S.refresh();
         notes = await S.all("note");
         if (S.article) paint();
         const search = el("input", {type: "search", placeholder: t("Search notes, quotes and tags", "Cerca note, citazioni e tag")});
@@ -460,14 +463,15 @@
             const query = search.value.toLowerCase();
             matches = Object.entries(notes).filter(([, note]) => [note.title, note.quote, note.body, ...note.tags].join(" ").toLowerCase().includes(query));
             matches.sort((a, b) => b[1].updated.localeCompare(a[1].updated));
-            list.replaceChildren(...matches.map(([key, note]) => el("section", {},
+            list.replaceChildren();
+            for (const [key, note] of matches) list.append(el("section", {},
                 el("h3", {}, note.title),
                 el("blockquote", {}, note.quote),
                 el("p", {}, note.body),
                 el("small", {}, note.tags.map(tag => "#" + tag).join(" ")),
                 orphaned.has(key) ? el("p", {}, t("Passage missing from current article", "Passaggio assente nell’articolo attuale")) : null,
                 row(button(t("Open article", "Apri articolo"), () => S.read(note.entry_id, "#note-" + key)),
-                    button(t("Edit", "Modifica"), () => editNote(key))))));
+                    button(t("Edit", "Modifica"), () => editNote(key)))));
             if (!matches.length) list.append(empty());
         }
         search.addEventListener("input", render);
@@ -482,38 +486,72 @@
     }
 
     async function continueReading() {
-        await S.load();
-        const entries = S.entries.filter(entry => {
-            const progress = S.progress[entry.id];
-            return progress?.percent > 0 && progress.percent < 100;
+        await S.refresh();
+        const list = el("div", {class: "sr-palette"});
+        await S.readList(list, {source: "progress"}, entry => {
+            const saved = entry.doc;
+            if (saved?.percent > 0 && saved.percent < 100) {
+                return button(saved.percent + "% · " + entry.title, () => S.read(entry.id, "#resume", entry.status));
+            }
+            return null;
         });
-        entries.sort((a, b) => S.progress[b.id].updated.localeCompare(S.progress[a.id].updated));
-        S.show(continueTitle, entries.length ? el("div", {class: "sr-palette"}, entries.map(entry =>
-            button(S.progress[entry.id].percent + "% · " + entry.title, () => S.read(entry.id, "#resume")))) : empty());
+        S.show(continueTitle, list);
     }
 
     let progress;
-    let seconds = 0;
-    let lastInput = Date.now();
-    let completion = false;
     let dirty = false;
     let timer;
+    let activity;
+    let activeSeconds = 0;
+    let completedArticle = false;
+    let lastInput = Date.now();
+    let lastTick = lastInput;
+    const tracking = () => S.pref("tracking", false) === true;
+
+    function flushActivity() {
+        const batch = activity;
+        activity = undefined;
+        if (batch && tracking()) {
+            S.activity(S.id, batch.seconds, batch.completed, new Date(batch.start).toISOString()).catch(S.warn);
+        }
+    }
+
     function flush() {
         if (dirty) {
             dirty = false;
-            S.put("progress", S.id, progress).catch(() => { dirty = true; });
+            const saved = progress;
+            S.put("progress", S.id, saved).catch(err => {
+                if (saved === progress) dirty = true;
+                S.warn(err);
+            });
         }
-        if (seconds && S.pref("tracking", false)) {
-            S.activity(S.id, seconds, completion).catch(error);
-            seconds = 0;
-            completion = false;
+        flushActivity();
+    }
+
+    function record(now, completed) {
+        if (!tracking()) {
+            activeSeconds = 0;
+            activity = undefined;
+            return;
         }
+        if (activity && Math.floor(activity.start / 3600000) !== Math.floor(now / 3600000)) flushActivity();
+        activity ??= {start: now, seconds: 0, completed: false};
+        activeSeconds++;
+        activity.seconds++;
+        if (completed && activeSeconds >= 5 && !completedArticle) {
+            activity.completed = true;
+            completedArticle = true;
+        }
+        if (activity.seconds >= 20) flushActivity();
     }
 
     S.toggleTracking = enabled => {
         S.prefer("tracking", enabled);
-        seconds = 0;
-        completion = false;
+        activity = undefined;
+        activeSeconds = 0;
+        completedArticle = false;
+        lastInput = lastTick = Date.now();
+        return tracking();
     };
 
     function readingProgress() {
@@ -533,19 +571,20 @@
         S.get("progress", S.id).then(value => {
             if (!value || progress) return;
             progress = value;
-            if (location.hash === "#resume") resume.click();
+            if (location.hash === "#resume" && value.percent > 0 && value.percent < 100) resume.click();
             else if (value.percent > 0 && value.percent < 100) {
                 resume.textContent += " · " + value.percent + "%";
                 resume.hidden = false;
             }
         }).catch(error);
         const update = () => {
+            if (S.panel.open) return;
             const bounds = S.article.getBoundingClientRect();
+            if (!bounds.height) return;
             const percent = bounds.bottom <= innerHeight ? 100 :
                 Math.max(0, Math.min(99, Math.round(100 * (innerHeight / 3 - bounds.top) / Math.max(1, bounds.height))));
             meter.value = percent;
             if (window.scrollY === initial || percent === 0 || progress?.percent === percent) return;
-            if (progress?.percent !== 100 && percent === 100) completion = true;
             const paragraphs = Array.from(S.article.querySelectorAll("p"));
             const paragraph = paragraphs.findLastIndex(p => p.getBoundingClientRect().top <= innerHeight / 3);
             const offset = paragraph < 0 ? 0 : innerHeight / 3 - paragraphs[paragraph].getBoundingClientRect().top;
@@ -561,16 +600,28 @@
             window.addEventListener(type, () => { lastInput = Date.now(); }, {passive: true});
         }
         setInterval(() => {
-            if (!S.pref("tracking", false) || document.hidden || Date.now() - lastInput > 60000 || S.panel.open) return;
-            if (meter.value === 100 && progress?.percent !== 100) {
-                completion = true;
+            const now = Date.now();
+            const interval = now - lastTick;
+            lastTick = now;
+            if (document.hidden || S.panel.open || now - lastInput > 60000 || interval > 2000) return;
+            const bounds = S.article.getBoundingClientRect();
+            if (bounds.bottom <= 0 || bounds.top >= innerHeight || !bounds.height) return;
+            record(now, bounds.bottom <= innerHeight);
+            if (activeSeconds >= 5 && bounds.bottom <= innerHeight && progress?.percent !== 100) {
                 progress = {percent: 100, paragraph: -1, updated: new Date().toISOString()};
                 dirty = true;
             }
-            seconds++;
-            if (seconds >= 20) flush();
         }, 1000);
-        document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) flush();
+            else lastTick = Date.now();
+        });
+        window.addEventListener("storage", () => {
+            if (!tracking()) {
+                activity = undefined;
+                activeSeconds = 0;
+            }
+        });
         window.addEventListener("pagehide", flush);
     }
 
@@ -611,21 +662,25 @@
         highlight.addEventListener("pointerdown", event => event.preventDefault());
         document.body.append(highlight);
         document.addEventListener("selectionchange", selectionChanged);
+        window.addEventListener("scroll", () => { highlight.hidden = true; }, {passive: true});
         function openMark(event) {
             if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
             const mark = event.target.closest("[data-sr-note]");
-            if (!mark || !notes[mark.dataset.srNote] || !getSelection().isCollapsed) return;
+            if (!mark || !notes[mark.dataset.srNote] || !getSelection()?.isCollapsed) return;
             event.preventDefault();
             editNote(mark.dataset.srNote);
         }
         S.article.addEventListener("click", openMark);
         S.article.addEventListener("keydown", openMark);
-        S.all("note").then(data => {
+        S.all("note",S.id).then(data => {
             notes = data;
             paint();
             if (location.hash.startsWith("#note-")) {
                 const key = location.hash.slice(6);
-                if (notes[key]) S.article.querySelector('[data-sr-note="' + CSS.escape(key) + '"]')?.scrollIntoView();
+                if (!notes[key]) return;
+                const mark = S.article.querySelector('[data-sr-note="' + CSS.escape(key) + '"]');
+                if (mark) mark.scrollIntoView({block: "center"});
+                else S.toast(t("Passage missing from current article", "Passaggio assente nell’articolo attuale"));
             }
         }).catch(error);
     });

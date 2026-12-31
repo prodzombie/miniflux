@@ -19,7 +19,7 @@ class TouchHandler {
     }
 
     calculateDistance() {
-        if (this.touch.start.x >= -1 && this.touch.move.x >= -1) {
+        if (this.touch.start.x >= 0 && this.touch.move.x >= 0) {
             const horizontalDistance = Math.abs(this.touch.move.x - this.touch.start.x);
             const verticalDistance = Math.abs(this.touch.move.y - this.touch.start.y);
 
@@ -40,19 +40,20 @@ class TouchHandler {
     }
 
     onItemTouchStart(event) {
+        this.reset();
         if (event.target.closest(".actions-menu, button") || event.touches === undefined || event.touches.length !== 1) {
             return;
         }
 
-        this.reset();
         this.touch.start.x = event.touches[0].clientX;
         this.touch.start.y = event.touches[0].clientY;
         this.touch.element = TouchHandler.findElement(event.touches[0].target);
-        this.touch.element.style.transitionDuration = "0s";
+        if (this.touch.element) this.touch.element.style.transitionDuration = "0s";
     }
 
     onItemTouchMove(event) {
-        if (event.touches === undefined || event.touches.length !== 1 || this.touch.element === null) {
+        if (event.touches?.length !== 1) return this.reset();
+        if (this.touch.element === null) {
             return;
         }
 
@@ -75,9 +76,7 @@ class TouchHandler {
     }
 
     onItemTouchEnd(event) {
-        if (event.touches === undefined) {
-            return;
-        }
+        if (event.touches?.length !== 0) return this.reset();
 
         if (this.touch.element !== null) {
             if (Math.abs(this.calculateDistance()) > 75) {
@@ -90,18 +89,19 @@ class TouchHandler {
     }
 
     onContentTouchStart(event) {
-        if (event.target.closest("pre, table, a, button, audio, video") || event.touches === undefined || event.touches.length !== 1) {
+        this.reset();
+        if (event.target.closest("pre, table, a, button, audio, video, [data-sr-note]") || event.touches?.length !== 1) {
             return;
         }
 
-        this.reset();
         this.touch.start.x = event.touches[0].clientX;
         this.touch.start.y = event.touches[0].clientY;
         this.touch.time = Date.now();
     }
 
     onContentTouchMove(event) {
-        if (event.touches === undefined || event.touches.length !== 1 || this.touch.start.x < 0) {
+        if (event.touches?.length !== 1) return this.reset();
+        if (this.touch.start.x < 0) {
             return;
         }
 
@@ -111,11 +111,9 @@ class TouchHandler {
     }
 
     onContentTouchEnd(event) {
-        if (event.touches === undefined) {
-            return;
-        }
+        if (event.touches?.length !== 0) return this.reset();
 
-        if (Date.now() - this.touch.time <= 1000) {
+        if (Date.now() - this.touch.time <= 1000 && !window.getSelection()?.toString()) {
             const distance = this.calculateDistance();
             const absDistance = Math.abs(distance);
             if (absDistance > 75) {
@@ -133,9 +131,8 @@ class TouchHandler {
     }
 
     onTapEnd(event) {
-        if (event.target.closest("pre, table, a, button, audio, video") || event.touches === undefined) {
-            return;
-        }
+        if (event.target.closest("pre, table, a, button, audio, video, [data-sr-note]") ||
+            event.touches?.length !== 0 || window.getSelection()?.toString()) return this.reset();
 
         const now = Date.now();
 
@@ -163,7 +160,6 @@ class TouchHandler {
             element.addEventListener("touchstart", (e) => this.onItemTouchStart(e), eventListenerOptions);
             element.addEventListener("touchmove", (e) => this.onItemTouchMove(e));
             element.addEventListener("touchend", (e) => this.onItemTouchEnd(e), eventListenerOptions);
-            // Use arrow to keep TouchHandler context; otherwise this would become the DOM element on cancel.
             element.addEventListener("touchcancel", () => this.reset(), eventListenerOptions);
         });
 
@@ -171,14 +167,12 @@ class TouchHandler {
         if (element) {
             if (element.classList.contains("gesture-nav-tap")) {
                 element.addEventListener("touchend", (e) => this.onTapEnd(e), eventListenerOptions);
-                // Use arrow to keep TouchHandler context; otherwise this would become the DOM element on cancel.
                 element.addEventListener("touchmove", () => this.reset(), eventListenerOptions);
                 element.addEventListener("touchcancel", () => this.reset(), eventListenerOptions);
             } else if (element.classList.contains("gesture-nav-swipe")) {
                 element.addEventListener("touchstart", (e) => this.onContentTouchStart(e), eventListenerOptions);
                 element.addEventListener("touchmove", (e) => this.onContentTouchMove(e), eventListenerOptions);
                 element.addEventListener("touchend", (e) => this.onContentTouchEnd(e), eventListenerOptions);
-                // Use arrow to keep TouchHandler context; otherwise this would become the DOM element on cancel.
                 element.addEventListener("touchcancel", () => this.reset(), eventListenerOptions);
             }
         }
