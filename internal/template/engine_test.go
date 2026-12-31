@@ -124,3 +124,45 @@ func TestArticleListLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadCategoryNavigation(t *testing.T) {
+	engine := NewEngine("")
+	engine.ParseTemplates()
+	categories := model.Categories{
+		{ID: 1, Title: "News"},
+		{ID: 2, Title: "Private", HideGlobally: true},
+	}
+	data := map[string]any{
+		"categories":            categories,
+		"countUnread":           37,
+		"total":                 4,
+		"showOnlyUnreadEntries": true,
+	}
+	for _, test := range []struct {
+		view            string
+		category        *model.Category
+		selected, count string
+	}{
+		{"unread_entries", nil, `href="/unread" aria-current="page"`, `class="unread-counter">37`},
+		{"category_entries", &categories[0], `href="/category/1/entries" dir="auto" aria-current="page"`, `class="category-unread-counter">4`},
+		{"category_entries", &categories[1], `href="/category/2/entries" dir="auto" aria-current="page"`, `class="category-unread-counter">4`},
+	} {
+		t.Run(test.selected, func(t *testing.T) {
+			data["category"] = test.category
+			var output bytes.Buffer
+			if err := engine.templates[test.view+".html"].ExecuteTemplate(&output, "page_header", data); err != nil {
+				t.Fatal(err)
+			}
+			rendered := output.String()
+			if !strings.Contains(rendered, test.selected) || !strings.Contains(rendered, test.count) {
+				t.Errorf("Unexpected selection or count in %s", rendered)
+			}
+			if !strings.Contains(rendered, `href="/category/1/entries"`) {
+				t.Error("Missing visible category")
+			}
+			if strings.Contains(rendered, `href="/category/2/entries"`) != (test.category == &categories[1]) {
+				t.Error("Hidden category should only appear when selected")
+			}
+		})
+	}
+}

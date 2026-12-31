@@ -5,6 +5,7 @@ package ui // import "miniflux.app/v2/internal/ui"
 
 import (
 	"net/http"
+	"slices"
 
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
@@ -20,16 +21,20 @@ func (h *handler) showCategoryEntriesPage(w http.ResponseWriter, r *http.Request
 	}
 
 	categoryID := request.RouteInt64Param(r, "categoryID")
-	category, err := h.store.Category(request.UserID(r), categoryID)
+	categories, err := h.store.Categories(user.ID)
 	if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}
 
-	if category == nil {
+	index := slices.IndexFunc(categories, func(category model.Category) bool {
+		return category.ID == categoryID
+	})
+	if index == -1 {
 		response.HTMLNotFound(w, r)
 		return
 	}
+	category := &categories[index]
 
 	offset := request.QueryIntParam(r, "offset", 0)
 
@@ -63,6 +68,7 @@ func (h *handler) showCategoryEntriesPage(w http.ResponseWriter, r *http.Request
 	}
 
 	view := view.New(h.tpl, r)
+	view.Set("categories", categories)
 	view.Set("category", category)
 	view.Set("total", count)
 	view.Set("entries", entries)

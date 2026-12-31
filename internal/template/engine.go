@@ -41,7 +41,7 @@ func (e *Engine) ParseTemplates() {
 		"authentication.html":      {"layout.html", "settings_menu.html"},
 		"starred_entries.html":     {"entry_list.html", "item_meta.html", "layout.html", "pagination.html"},
 		"categories.html":          {"layout.html"},
-		"category_entries.html":    {"entry_list.html", "item_meta.html", "layout.html", "pagination.html"},
+		"category_entries.html":    {"entry_list.html", "item_meta.html", "layout.html", "pagination.html", "unread_hero.html"},
 		"category_feeds.html":      {"feed_list.html", "layout.html"},
 		"choose_subscription.html": {"feed_menu.html", "layout.html"},
 		"create_api_key.html":      {"layout.html", "settings_menu.html"},
@@ -63,7 +63,7 @@ func (e *Engine) ParseTemplates() {
 		"settings.html":            {"layout.html", "settings_menu.html"},
 		"shared_entries.html":      {"entry_list.html", "item_meta.html", "layout.html", "pagination.html"},
 		"tag_entries.html":         {"entry_list.html", "item_meta.html", "layout.html", "pagination.html"},
-		"unread_entries.html":      {"entry_list.html", "item_meta.html", "layout.html", "pagination.html"},
+		"unread_entries.html":      {"entry_list.html", "item_meta.html", "layout.html", "pagination.html", "unread_hero.html"},
 		"users.html":               {"layout.html", "settings_menu.html"},
 		"webauthn_rename.html":     {"layout.html"},
 	}
