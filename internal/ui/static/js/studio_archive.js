@@ -23,7 +23,6 @@
     (entry.status === "read" ? t("Read", "Letto") : t("Unread", "Da leggere"));
   const label = (name, control) => el("label", {}, name, control);
   const check = (name, input) => el("label", {class: "sa-check"}, input, name);
-  const articles = () => S.entries.filter(entry => !entry.hidden);
   const byID = id => S.entries.find(entry => entry.id === id);
   const info = entry => el("div", {class: "sa-info"}, el("strong", {}, entry.title),
     muted([entry.feed, entry.created && date(entry.created), entry.status && status(entry)].filter(Boolean).join(" · ")));
@@ -89,7 +88,6 @@
     return (value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   }
 
-  // A shared article can bridge different URLs, titles and body fingerprints.
   function duplicateGroups(entries, ignored) {
     const index = new Map();
     const parents = new Map();
@@ -123,13 +121,27 @@
 
   async function duplicates() {
     const ignored = await S.all("duplicate");
-    const entries = articles();
+    const entries = await S.query({source:"duplicates"});
+    let offset = entries.length;
+    const missing = Object.keys(ignored).map(Number).filter(id => !byID(id));
+    if (missing.length) entries.push(...await S.query({source:"ids", ids:missing.slice(0,500)}));
+    S.entries = entries;
     const results = el("div");
     const ignoredList = el("details");
+    const more = action(t("Load older candidates", "Carica candidati precedenti"), async () => {
+      const next = await S.query({source:"duplicates", offset});
+      offset += next.length;
+      more.hidden = next.length < 500;
+      const loaded = new Set(entries.map(entry => entry.id));
+      entries.push(...next.filter(entry => !loaded.has(entry.id)));
+      S.entries = entries;
+      draw();
+    });
     show("duplicates", muted(t(
       "Articles grouped by URL, text fingerprint or matching title.",
       "Articoli raggruppati per URL, impronta del testo o titolo coincidente."
-    )), results, ignoredList);
+    )), results, ignoredList, more);
+    more.hidden = offset < 500;
 
     function draw() {
       const groups = duplicateGroups(entries, ignored);
@@ -155,9 +167,6 @@
     draw();
   }
 
-// Keep punctuation and whitespace so either version can be reconstructed exactly.
-// Bound the LCS table for long articles. The common prefix and suffix are always
-// retained, even when the changed region is too large to compare word by word.
 function articleDiff(before, after) {
   const tokenize = text => text.match(/[\p{L}\p{N}\p{M}]+|\s+|[^\s]/gu) || [];
   const left = tokenize(before);
@@ -198,7 +207,7 @@ function articleDiff(before, after) {
     let j = 0;
     while (i < rows - 1 || j < cols - 1) {
       const pos = i * cols + j;
-      if (i < rows - 1 && left[start + i] === right[start + j]) {
+      if (i < rows - 1 && j < cols - 1 && left[start + i] === right[start + j]) {
         append("same", left[start + i++]);
         j++;
       } else if (j === cols - 1 || (i < rows - 1 && lengths[pos + cols] >= lengths[pos + 1])) {
@@ -213,15 +222,15 @@ function articleDiff(before, after) {
 }
 
   function textOf(html) {
-    const node = reader({content: html});
+    const template = el("template");
+    S.render(template, html);
+    const node = template.content;
     node.querySelectorAll("p,br,li,h1,h2,h3,h4,h5,h6,blockquote,pre,div").forEach(block => block.append("\n"));
     return node.textContent.trim();
   }
 
   async function compare(id, previous) {
     const history = await S.api("history?id=" + id);
-    // Keep the first timestamp for each distinct revision. Read and starred
-    // state changes can produce several consecutive copies of the same text.
     const versions = (history || []).filter((version, index) => {
       const older = history[index + 1];
       return !older || version.title !== older.title || version.content !== older.content;
@@ -259,9 +268,37 @@ function articleDiff(before, after) {
     draw();
   }
 
+  function searchArticles(render) {
+    const prompt = t("Search articles", "Cerca articoli");
+    const input = el("input", {type:"search", placeholder:prompt, "aria-label":prompt});
+    const results = el("div");
+    let timer;
+    function refresh() {
+      const current = el("div");
+      results.replaceChildren(current);
+      let offset = 0;
+      const more = action(t("Show more", "Mostra altri"), append);
+      async function append() {
+        const entries = await S.query({source:"all", search:input.value.trim(), offset, limit:31});
+        more.remove();
+        if (!offset && !entries.length) current.append(muted(t("No matches", "Nessun risultato")));
+        current.append(...entries.slice(0,30).map(render));
+        offset += 30;
+        if (entries.length > 30) current.append(more);
+      }
+      append().catch(S.warn);
+    }
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 200);
+    });
+    refresh();
+    return el("div", {}, input, results);
+  }
+
   function picker(page, selectEntry) {
-    show(page, list(articles(), entry => row(info(entry),
-      action(t("Select", "Scegli"), () => selectEntry(entry))), t("No articles", "Nessun articolo"), true));
+    show(page, searchArticles(entry => row(info(entry),
+      action(t("Select", "Scegli"), () => selectEntry(entry)))));
   }
 
   function rabbitLinks(center, entries) {
@@ -318,11 +355,19 @@ function articleDiff(before, after) {
   }
 
   async function rabbit(center, trail = []) {
+    if (!center.links) {
+      [center] = await S.query({source:"nodes", ids:[center.id]});
+      if (!center) return S.toast(t("Article unavailable","Articolo non disponibile"));
+    }
     const visit = entry => rabbit(entry, [...trail, center]);
-    const links = rabbitLinks(center, articles());
-    for (const id of await S.api("related?id=" + center.id)) {
-      const entry = byID(id);
-      if (!entry || entry.hidden) continue;
+    const [nodes, ids] = await Promise.all([
+      S.query({source:"related", ids:[center.id], limit:100}),
+      S.api("related?id=" + center.id),
+    ]);
+    const links = rabbitLinks(center, nodes);
+    const related = ids.length ? await S.query({source:"nodes", ids}) : [];
+    for (const entry of related) {
+      const id = entry.id;
       const link = links.find(x => x.entry.id === id);
       if (link) link.reasons.push("related");
       else links.push({entry, reasons: ["related"]});
@@ -403,6 +448,7 @@ function articleDiff(before, after) {
   function seriesEditor(key, series, automatic, refresh) {
     const title = el("input", {value: series.title, placeholder: t("Series name", "Titolo della serie")});
     const ids = [...series.ids];
+    const available = new Map(S.entries.map(entry => [entry.id, entry]));
     const current = automatic.get(series.source);
     const follow = el("input", {type: "checkbox", checked: !!series.follow});
     const chapters = el("div");
@@ -430,7 +476,7 @@ function articleDiff(before, after) {
       chapters, add);
     function draw() {
       chapters.replaceChildren(...ids.map((id, index) => {
-        const entry = byID(id);
+        const entry = available.get(id);
         const up = action("↑", () => move(index, index - 1));
         const down = action("↓", () => move(index, index + 1));
         up.setAttribute("aria-label", t("Move up", "Sposta su"));
@@ -444,13 +490,17 @@ function articleDiff(before, after) {
             draw();
           }));
       }));
-      add.replaceChildren(el("summary", {}, t("Add articles", "Aggiungi articoli")),
-        list(articles().filter(entry => !ids.includes(entry.id)), entry => row(info(entry),
-          action(t("Add", "Aggiungi"), () => {
-            ids.push(entry.id);
-            draw();
-          })), t("No other articles", "Nessun altro articolo"), true));
     }
+    add.append(el("summary", {}, t("Add articles", "Aggiungi articoli")));
+    add.addEventListener("toggle", () => {
+      if (!add.open || add.children.length > 1) return;
+      add.append(searchArticles(entry => row(info(entry), action(t("Add", "Aggiungi"), () => {
+        if (ids.includes(entry.id)) return;
+        available.set(entry.id, entry);
+        ids.push(entry.id);
+        draw();
+      }))));
+    });
     function move(from, to) {
       ids.splice(to, 0, ids.splice(from, 1)[0]);
       draw();
@@ -458,9 +508,17 @@ function articleDiff(before, after) {
     draw();
   }
 
-  async function seriesPage() {
+  async function seriesPage(previous = []) {
     const saved = await S.all("series");
-    const auto = autoSeries(articles());
+    const next = await S.query({source:"series", offset:previous.length});
+    const detected = [...previous, ...next];
+    const lookup = new Map(detected.map(entry => [entry.id,entry]));
+    const needed = [...new Set(Object.values(saved).flatMap(series => series.ids))].filter(id => !lookup.has(id));
+    for (let i=0; i<needed.length; i+=500) {
+      for (const entry of await S.query({source:"ids", ids:needed.slice(i,i+500)})) lookup.set(entry.id,entry);
+    }
+    S.entries = [...lookup.values()];
+    const auto = autoSeries(detected);
     const followed = new Set(Object.values(saved).map(series => series.source));
     const refresh = () => S.open("series");
     const automatic = [...auto.values()].filter(group => group.ids.length > 1 && !followed.has(group.source));
@@ -491,6 +549,7 @@ function articleDiff(before, after) {
       ...Object.entries(saved).map(([key, series]) => card(key, series)));
     body.append(heading(t("Detected series", "Serie rilevate")),
       list(automatic, series => card("", series), t("No series detected", "Nessuna serie rilevata"), true));
+    if (next.length === 500) body.append(action(t("Load older installments", "Carica puntate precedenti"), () => seriesPage(detected)));
   }
 
   function localInput(value) {
@@ -502,7 +561,6 @@ function articleDiff(before, after) {
     return fields.year + "-" + fields.month + "-" + fields.day + "T" + fields.hour + ":" + fields.minute;
   }
 
-  // Convert the selected local wall time to UTC in the account's time zone.
   function utcInstant(value) {
     const wall = Date.parse(value + "Z");
     let instant = wall;
@@ -538,19 +596,15 @@ function articleDiff(before, after) {
       })), results);
   }
 
-  function offlineEdition(edition) {
-    const ids = edition.ids.filter(byID);
-    if (!ids.length || !S.offline) return null;
-    const label = t("Save offline", "Salva offline");
-    const count = ids.length < edition.ids.length ? " (" + ids.length + "/" + edition.ids.length + ")" : "";
-    return action(label + count, () => S.offline(ids));
+  function offlineEdition(key, edition) {
+    return S.offlineEdition && action(t("Save offline", "Salva offline"), () => S.offlineEdition(key, edition));
   }
 
   async function editionReader(key, edition) {
     const entries = await S.api("edition?key=" + encodeURIComponent(key));
     const contents = el("div", {class: "sa-edition"});
     const navigation = row(back(() => S.open("editions")), exportButton(edition.title, edition.ids, key),
-      offlineEdition(edition));
+      offlineEdition(key, edition));
     show("editions", navigation, el("h3", {class: "sa-edition-title"}, edition.title),
       muted(date(edition.created)), contents);
     function draw(index) {
@@ -578,7 +632,7 @@ function articleDiff(before, after) {
     const frequency = select([["off", t("Off", "Disattivata")], ["daily", t("Daily", "Giornaliera")],
       ["weekly", t("Every Monday", "Ogni lunedì")]], config.frequency);
     const time = el("input", {type: "time", required: true, value: config.time});
-    const categories = new Map(articles().map(entry => [entry.category_id, entry.category]));
+    const categories = new Map(S.feeds.map(entry => [entry.category_id, entry.category]));
     const category = select([[0, t("All categories", "Tutte le categorie")], ...categories], config.category_id || 0);
     const folder = select([["", t("All folders", "Tutte le cartelle")],
       ...Object.entries(folders).map(([id, value]) => [id, value.name])], config.folder || "");
@@ -594,10 +648,9 @@ function articleDiff(before, after) {
     });
     const create = action(t("Create now", "Crea ora"), async () => {
       if (!limit.reportValidity()) return;
-      const candidates = articles().filter(entry => entry.status === "unread" && S.visible(entry) &&
-        (!Number(category.value) || entry.category_id === Number(category.value)) &&
-        (!folder.value || S.matches(entry, folders[folder.value])));
-      const ids = S.mix(candidates, mode.value).slice(0, Number(limit.value)).map(entry => entry.id);
+      const candidates = await S.query({source:"unread", category:Number(category.value),
+        mode:mode.value, limit:Number(limit.value), filter:folders[folder.value]});
+      const ids = candidates.map(entry => entry.id);
       if (!ids.length) {
         S.toast(t("No matching unread articles", "Nessun articolo da leggere corrispondente"));
         return;
@@ -629,13 +682,13 @@ function articleDiff(before, after) {
         });
       const remove = action(t("Delete", "Elimina"), async () => {
         if (!confirm(t("Delete this edition?", "Eliminare questa edizione?"))) return;
-        if (kept[key]) await S.remove("keep_edition", key);
         await S.remove("edition", key);
+        delete kept[key];
         await S.open("editions");
       });
       return row(el("div", {class: "sa-info"}, el("strong", {}, edition.title), muted(description.join(" · "))),
         action(t("Read", "Leggi"), () => editionReader(key, edition)),
-        exportButton(edition.title, edition.ids, key), offlineEdition(edition), keep, remove);
+        exportButton(edition.title, edition.ids, key), offlineEdition(key, edition), keep, remove);
     }
     const archive = Object.entries(saved).sort((a, b) => Date.parse(b[1].created) - Date.parse(a[1].created));
     controls.open = !archive.length;
@@ -649,7 +702,10 @@ function articleDiff(before, after) {
       const choose = () => picker("diff", entry => compare(entry.id, choose));
       return S.id ? compare(S.id, choose) : choose();
     },
-    rabbit: () => byID(S.id) ? rabbit(byID(S.id)) : picker("rabbit", rabbit),
+    rabbit: async () => {
+      const [center] = S.id ? await S.query({source:"nodes", ids:[S.id]}) : [];
+      return center ? rabbit(center) : picker("rabbit", rabbit);
+    },
     series: seriesPage,
     past: timeMachine,
     editions,

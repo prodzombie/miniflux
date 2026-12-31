@@ -19,7 +19,7 @@ Deno.test("Registers six archive views", () => {
 
 Deno.test("A diff preserves both original texts, including large and multilingual changes", () => {
   for (const [before, after] of [
-    ["", "Hello"], ["Gli anni 20.", "Gli anni 30."], ["雪 ☀️", "雪 🌙"],
+    ["a a b a", "b a a"], ["", "Hello"], ["Gli anni 20.", "Gli anni 30."], ["雪 ☀️", "雪 🌙"],
     ["first " + "old ".repeat(2000), "first " + "new ".repeat(2000)],
   ]) {
     const diff = articleDiff(before, after);
