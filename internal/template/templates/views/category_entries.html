@@ -86,43 +86,7 @@
     <div class="pagination-top">
         {{ template "pagination" .pagination }}
     </div>
-    <div class="items">
-        {{ range .entries }}
-        <article
-            class="item entry-item {{ if $.user.EntrySwipe }}entry-swipe{{ end }} item-status-{{ .Status }}"
-            data-id="{{ .ID }}"
-            aria-labelledby="entry-title-{{ .ID }}"
-            tabindex="-1"
-        >
-            <header class="item-header" dir="auto">
-                <h2 id="entry-title-{{ .ID }}" class="item-title" {{ with or .Language .Feed.Language }}lang="{{ . }}"{{ end }}>
-                    <a
-                        {{ if $.showOnlyUnreadEntries }}
-                        href="{{ routePath "/unread/category/%d/entry/%d" .Feed.Category.ID .ID }}"
-                        {{ else if $.showOnlyStarredEntries }}
-                        href="{{ routePath "/starred/category/%d/entry/%d" .Feed.Category.ID .ID }}"
-                        {{ else }}
-                        href="{{ routePath "/category/%d/entry/%d" .Feed.Category.ID .ID }}"
-                        {{ end }}
-                        {{ if and $.user.AlwaysOpenExternalLinks $.user.OpenExternalLinksInNewTab }}target="_blank"{{ end }}
-                    >
-                        {{ if ne .Feed.Icon.IconID 0 }}
-                            <img src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="16" height="16" loading="lazy" alt="">
-                        {{ end }}
-                        {{ .Title }}
-                    </a>
-                </h2>
-                <span class="category">
-                    <a href="{{ routePath "/category/%d/entries" .Feed.Category.ID }}" aria-label="{{ t "page.category_label" .Feed.Category.Title }}">
-                        {{ .Feed.Category.Title }}
-                    </a>
-                </span>
-            </header>
-            {{ with entryPreview . }}<p class="item-preview" dir="auto">{{ . }}</p>{{ end }}
-            {{ template "item_meta" dict "user" $.user "entry" . "hasSaveEntry" $.hasSaveEntry  }}
-        </article>
-        {{ end }}
-    </div>
+    {{ template "entry_list" . }}
     <section class="page-footer">
         {{ if .entries }}
         <ul>
@@ -145,3 +109,13 @@
 {{ end }}
 
 {{ end }}
+
+{{ define "entry_url" -}}
+{{ if .page.showOnlyUnreadEntries -}}
+    {{ routePath "/unread/category/%d/entry/%d" .entry.Feed.Category.ID .entry.ID }}
+{{- else if .page.showOnlyStarredEntries -}}
+    {{ routePath "/starred/category/%d/entry/%d" .entry.Feed.Category.ID .entry.ID }}
+{{- else -}}
+    {{ routePath "/category/%d/entry/%d" .entry.Feed.Category.ID .entry.ID }}
+{{- end }}
+{{- end }}

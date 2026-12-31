@@ -35,7 +35,7 @@ class TouchHandler {
     }
 
     onItemTouchStart(event) {
-        if (event.touches === undefined || event.touches.length !== 1) {
+        if (event.target.closest(".actions-menu, button") || event.touches === undefined || event.touches.length !== 1) {
             return;
         }
 
@@ -88,7 +88,7 @@ class TouchHandler {
     }
 
     onContentTouchStart(event) {
-        if (event.touches === undefined || event.touches.length !== 1) {
+        if (event.target.closest("pre, table, a, button, audio, video") || event.touches === undefined || event.touches.length !== 1) {
             return;
         }
 
@@ -128,7 +128,7 @@ class TouchHandler {
     }
 
     onTapEnd(event) {
-        if (event.touches === undefined) {
+        if (event.target.closest("pre, table, a, button, audio, video") || event.touches === undefined) {
             return;
         }
 

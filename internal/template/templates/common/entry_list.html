@@ -1,0 +1,22 @@
+{{ define "entry_list" -}}
+<div class="items{{ if or (eq .menu "unread") .showOnlyUnreadEntries .searchUnreadOnly }} hide-read-items{{ end }}">
+    {{ range .entries }}
+    <article
+        class="item entry-item {{ if $.user.EntrySwipe }}entry-swipe{{ end }} item-status-{{ .Status }}"
+        data-id="{{ .ID }}"
+        aria-labelledby="entry-title-{{ .ID }}"
+        tabindex="-1"
+    >
+        {{ template "item_meta" dict "user" $.user "entry" . "hasSaveEntry" $.hasSaveEntry }}
+        <header class="item-header" dir="auto" {{ with or .Language .Feed.Language }}lang="{{ . }}"{{ end }}>
+            <h2 id="entry-title-{{ .ID }}" class="item-title">
+                <a href="{{ template "entry_url" dict "page" $ "entry" . }}" {{ if and $.user.AlwaysOpenExternalLinks $.user.OpenExternalLinksInNewTab }}target="_blank"{{ end }}>
+                    {{ .Title }}
+                </a>
+            </h2>
+            {{ with entryPreview . }}<p class="item-preview" dir="auto">{{ . }}</p>{{ end }}
+        </header>
+    </article>
+    {{ end }}
+</div>
+{{ end }}
