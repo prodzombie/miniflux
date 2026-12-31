@@ -9,6 +9,9 @@
             h1 { font-size: 2rem; letter-spacing: -.04em; }
             a { color: inherit; }
             button, textarea, input { font: inherit; color: inherit; background: transparent; padding: .5rem; }
+            button:focus-visible, a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+            .highlight { position: fixed; bottom: 1rem; background: Canvas; border: 1px solid; }
+            input { max-width: 100%; box-sizing: border-box; }
             button { cursor: pointer; border: 0; min-height: 44px; text-align: start; text-decoration: underline; }
             label, textarea { display: block; width: 100%; box-sizing: border-box; }
             section { border-top: 1px solid #8885; padding-block: .75rem; }
@@ -26,7 +29,7 @@
         <meta name="theme-color" content="{{ theme_color .theme "light" }}" media="(prefers-color-scheme: light)">
         <meta name="theme-color" content="{{ theme_color .theme "dark" }}" media="(prefers-color-scheme: dark)">
     </head>
-    <body data-offline-base="{{ routePath "/" }}">
+    <body {{ if ne .offline_user nil }}data-offline-user="{{ .offline_user }}"{{ end }} data-offline-base="{{ routePath "/" }}">
         <main>
             <strong>▪ Miniflux</strong>
             <h1>{{ t "page.offline.title" }}</h1>

@@ -1,4 +1,4 @@
-// Shared by the authenticated application and the public offline shell.
+// SPDX-License-Identifier: Apache-2.0
 (() => {
     "use strict";
     const S = globalThis.Studio;
@@ -32,16 +32,46 @@
         if (globalThis.BroadcastChannel) {
             channel = new BroadcastChannel(db.name);
             channel.onmessage = event => {
-                if (owner && event.data !== owner) {
-                    document.body.replaceChildren();
-                    location.replace(base + "/unread");
-                }
+                if (owner && event.data !== owner.session) expire(event.data);
             };
+        }
+        window.addEventListener("storage", event => {
+            if (owner && event.key === db.name && event.newValue !== owner.session) expire(event.newValue);
+        });
+        window.addEventListener("pagehide", event => {
+            if (event.persisted) document.body.hidden = true;
+        });
+        window.addEventListener("pageshow", async event => {
+            if (!event.persisted) return;
+            try {
+                await transaction(false, () => {});
+                document.body.hidden = false;
+            } catch {
+                expire();
+            }
+        });
+    }
+
+    function expire(session) {
+        owner = undefined;
+        const refresh = document.createElement("a");
+        refresh.href = base + "/unread";
+        refresh.textContent = t("Sign in again", "Accedi di nuovo");
+        document.body.replaceChildren(refresh);
+        document.body.hidden = false;
+        if (session) location.replace(refresh.href);
+    }
+
+    function notify() {
+        const session = owner?.session || "";
+        channel?.postMessage(session);
+        try {
+            localStorage.setItem(db.name, session);
+        } catch {
+            return;
         }
     }
 
-    // Reading the account in the same transaction prevents stale tabs from
-    // writing into a newly signed-in user's library.
     function transaction(write, execute, changeAccount = false) {
         const tx = db.transaction(stores, write ? "readwrite" : "readonly");
         const tables = Object.fromEntries(stores.map(name => [name, tx.objectStore(name)]));
@@ -51,26 +81,84 @@
             tx.onabort = () => reject(tx.error || new Error("Offline account changed"));
             const current = tables.account.get("uid");
             current.onsuccess = () => {
-                if (!changeAccount && current.result !== owner) {
+                const stored = current.result;
+                const account = typeof stored === "number" ? {uid: stored} : stored;
+                if (!changeAccount && (!owner || account?.uid !== owner.uid || account?.session !== owner.session)) {
                     tx.abort();
                     return;
                 }
-                result = execute(tables, current.result);
+                result = execute(tables, account);
             };
         });
     }
 
     async function account(id) {
-        const switched = await transaction(true, (tables, previous) => {
-            if (previous !== id) {
-                for (const table of Object.values(tables)) table.clear();
-                if (id) tables.account.put(id, "uid");
-                return true;
+        owner = await transaction(false, (_, current) => current, true);
+        if (owner?.uid === id && owner.session) return;
+        if (owner?.uid !== id) await S.api("identity");
+        const session = {uid: id, session: uuid()};
+        owner = await transaction(true, (tables, current) => {
+            if (current?.uid === id && current.session) return current;
+            if (current?.uid !== owner?.uid || current?.session !== owner?.session) {
+                tables.account.transaction.abort();
+                return;
             }
+            if (owner?.uid !== id) {
+                tables.entries.clear();
+                tables.documents.clear();
+                if (owner) {
+                    const queue = tables.outbox.getAll();
+                    queue.onsuccess = () => {
+                        if (queue.result.length) tables.account.put(queue.result, "pending:" + owner.uid);
+                    };
+                }
+                tables.outbox.clear();
+                const key = "pending:" + id;
+                const saved = tables.account.get(key);
+                saved.onsuccess = () => {
+                    for (const op of saved.result || []) tables.outbox.add(op);
+                    tables.account.delete(key);
+                };
+            }
+            tables.account.put(session, "uid");
+            tables.account.put(uuid(), "revision");
+            return session;
         }, true);
-        owner = id;
-        if (switched && id) S.prefer("offlineSync", 0);
-        channel?.postMessage(id);
+        if (owner !== session) return;
+        S.prefer("offlineSync", 0);
+        notify();
+    }
+
+    const pending = () => transaction(false, tables => request(tables.outbox.count()));
+
+    function exclusive(run) {
+        return navigator.locks ? navigator.locks.request(db.name, run) : run();
+    }
+
+    async function logout(form) {
+        try {
+            await ready;
+            if (await pending()) await exclusive(replay).catch(() => {});
+            await transaction(true, tables => {
+                const count = tables.outbox.count();
+                const held = tables.account.count(IDBKeyRange.bound("pending:", "pending:\uffff"));
+                held.onsuccess = () => {
+                    if ((count.result || held.result) && !confirm(t(
+                        "Unsynced changes will be lost. Log out anyway?",
+                        "Le modifiche non sincronizzate andranno perse. Uscire comunque?"
+                    ))) {
+                        tables.outbox.transaction.abort();
+                        return;
+                    }
+                    for (const table of Object.values(tables)) table.clear();
+                };
+            });
+            owner = undefined;
+            notify();
+            HTMLFormElement.prototype.submit.call(form);
+        } catch {
+            S.toast(t("Sync your changes before logging out", "Sincronizza le modifiche prima di uscire"));
+        }
     }
 
     async function snapshot() {
@@ -90,25 +178,83 @@
         return {action, body: data};
     }
 
-    async function enqueue(action, body) {
+    function checkSize(body) {
+        if (body.kind === "note" && new TextEncoder().encode(JSON.stringify(body)).length > 2 * 1024 * 1024 - 1024) {
+            throw Error(t("Shorten the note before saving", "Riduci la nota prima di salvarla"));
+        }
+    }
+
+    async function save(action, body, response) {
+        if (!response) checkSize(body);
         await transaction(true, tables => {
+            tables.account.put(uuid(), "revision");
             if (action === "state") {
                 const entry = tables.entries.get(body.id);
                 entry.onsuccess = () => {
-                    if (entry.result) tables.entries.put({...entry.result, ...body});
-                    tables.outbox.add(operation(action, body));
+                    if (entry.result) {
+                        const value = entry.result;
+                        if (body.status) value.status = body.status;
+                        if (body.starred != null) value.starred = body.starred;
+                        tables.entries.put(value);
+                    }
+                    if (!response) tables.outbox.add(operation(action, body));
                 };
             } else {
                 const key = String(body.key);
                 const previous = tables.documents.get([body.kind, key]);
                 previous.onsuccess = () => {
                     const op = operation(action, {...body, key}, previous.result?.value);
+                    if (!response) tables.outbox.add(op);
+                    if (response?.stale) return;
+                    if (response?.conflict) {
+                        if (action === "put") tables.documents.put({kind: body.kind, key: body.conflict_key, value: body.value});
+                        return;
+                    }
                     if (action === "remove") tables.documents.delete([body.kind, key]);
                     else tables.documents.put({kind: body.kind, key, value: body.value});
-                    tables.outbox.add(op);
                 };
             }
         });
+    }
+
+    const enqueue = (action, body) => save(action, body);
+
+    function redirectEdit(op, conflict, version) {
+        const next = op.body;
+        if (next.kind !== "note" || next.key !== conflict.key || next.expected_note_updated !== version) return false;
+        next.key = conflict.conflict_key;
+        return true;
+    }
+
+    function acknowledge(tables, item, response) {
+        const {action, body} = item.value;
+        const current = tables.outbox.get(item.key);
+        current.onsuccess = () => {
+            if (current.result?.body.token !== body.token) return;
+            tables.outbox.delete(item.key);
+            if (!response?.conflict || body.kind !== "note" || action !== "put") return;
+            const rest = tables.outbox.openCursor();
+            let version = body.value.updated;
+            rest.onsuccess = () => {
+                const cursor = rest.result;
+                if (cursor) {
+                    const op = cursor.value;
+                    if (redirectEdit(op, body, version)) {
+                        version = op.body.value?.updated;
+                        cursor.update(op);
+                    }
+                    cursor.continue();
+                    return;
+                }
+                const local = tables.documents.get(["note", body.key]);
+                local.onsuccess = () => {
+                    if (local.result && local.result.value.updated === version) {
+                        tables.documents.delete(["note", body.key]);
+                        tables.documents.put({...local.result, key: body.conflict_key});
+                    }
+                };
+            };
+        };
     }
 
     async function replay() {
@@ -119,41 +265,50 @@
             const {action, body} = item.value;
             const response = await S.api(action, body);
             S.invalidate();
-            await transaction(true, tables => {
-                tables.outbox.delete(item.key);
-                if (response?.conflict && body.kind === "note" && action === "put") {
-                    // Subsequent offline edits to the same note belong to its
-                    // conflict copy, not the other device's original.
-                    const rest = tables.outbox.openCursor();
-                    rest.onsuccess = () => {
-                        const cursor = rest.result;
-                        if (!cursor) return;
-                        const pending = cursor.value;
-                        if (pending.body.kind === "note" && pending.body.key === body.key) {
-                            pending.body.key = body.conflict_key;
-                            cursor.update(pending);
-                        }
-                        cursor.continue();
-                    };
-                }
-            });
+            await transaction(true, tables => acknowledge(tables, item, response));
         }
     }
 
+    async function cachedDocuments(ids, api) {
+        const documents = {note: {}, progress: {}};
+        for (let i = 0; i < ids.length; i += 100) {
+            const batch = await api("docs?entries=" + ids.slice(i, i + 100).join(","));
+            for (const kind of ["note", "progress"]) {
+                documents[kind] = {...documents[kind], ...batch[kind]};
+            }
+        }
+        return documents;
+    }
+
     async function downloadDocuments() {
-        const documents = await S.api("docs");
+        const revision = await transaction(false, tables => request(tables.account.get("revision")));
+        const ids = await transaction(false, tables => request(tables.entries.getAllKeys()));
+        const documents = await cachedDocuments(ids, S.api);
+        let written = false;
         await transaction(true, tables => {
-            const count = tables.outbox.count();
-            count.onsuccess = () => {
-                if (count.result) return;
-                tables.documents.clear();
-                for (const kind of ["note", "progress"]) {
-                    for (const [key, value] of Object.entries(documents[kind] || {})) {
-                        tables.documents.put({kind, key, value});
+            const current = tables.account.get("revision");
+            current.onsuccess = () => {
+                if (current.result !== revision) return;
+                const count = tables.outbox.count();
+                count.onsuccess = () => {
+                    if (count.result) return;
+                    written = true;
+                    for (const kind of ["note", "progress"]) {
+                        tables.documents.delete(IDBKeyRange.bound([kind], [kind, []]));
+                        for (const [key, value] of Object.entries(documents[kind] || {})) {
+                            tables.documents.put({kind, key, value});
+                        }
                     }
-                }
+                };
             };
         });
+        return written;
+    }
+
+    async function refreshDocuments(download, send) {
+        if (await download()) return true;
+        await send();
+        return download();
     }
 
     async function image(url) {
@@ -237,92 +392,133 @@
 
     async function cacheEntry(id, metadata, pin) {
         const cached = await transaction(false, tables => request(tables.entries.get(id)));
-        if (!pin && cached && metadata?.digest && cached.digest === metadata.digest) {
-            await transaction(true, tables => tables.entries.put({...cached, status: metadata.status, starred: metadata.starred}));
-            return;
+        let entry;
+        if (!pin && cached && metadata?.revision && cached.revision === metadata.revision) {
+            entry = {...cached, title: metadata.title, status: metadata.status, starred: metadata.starred};
+        } else {
+            entry = await S.api("content?id=" + id);
+            if (!entry || entry.id !== id || entry.content.length > 2 * 1024 * 1024) throw new Error("Unavailable article");
+            entry.content = await prepare(entry);
         }
-        const entry = await S.api("content?id=" + id);
-        if (!entry || entry.id !== id || entry.content.length > 2 * 1024 * 1024) throw new Error("Unavailable article");
-        const content = await prepare(entry);
         await transaction(true, tables => {
             const current = tables.entries.get(id);
-            current.onsuccess = () => {
+            const queue = tables.outbox.getAll();
+            queue.onsuccess = () => {
                 const previous = current.result;
-                tables.entries.put({...entry, content, pinned: pin || previous?.pinned || false,
-                    feed: metadata?.feed || previous?.feed || "", digest: metadata?.digest || "",
+                for (const field of ["status", "starred"]) {
+                    if (previous && previous[field] !== cached?.[field]) entry[field] = previous[field];
+                }
+                for (const {action, body} of queue.result) {
+                    if (action !== "state" || body.id !== id) continue;
+                    if (body.status) entry.status = body.status;
+                    if (body.starred != null) entry.starred = body.starred;
+                }
+                tables.entries.put({...entry, pinned: pin || previous?.pinned || false,
+                    feed: metadata?.feed || previous?.feed || "", revision: metadata?.revision || "",
                     published: metadata?.published || previous?.published || new Date().toISOString()});
             };
         });
     }
 
     async function preload() {
-        const entries = await S.api("latest");
+        const entries = (await S.api("latest")).slice(0, 50);
         const ids = new Set(entries.map(entry => entry.id));
         await transaction(true, tables => {
+            const session = tables.documents.get(["session", "active"]);
             const cursor = tables.entries.openCursor();
             cursor.onsuccess = () => {
                 const row = cursor.result;
                 if (!row) return;
-                if (!row.value.pinned && !ids.has(row.value.id)) row.delete();
+                if (!row.value.pinned && !ids.has(row.value.id) && !session.result?.value.includes(row.value.id)) row.delete();
                 row.continue();
             };
         });
         let index = 0;
+        let complete = true;
         async function worker() {
             while (index < entries.length) {
                 const entry = entries[index++];
                 try {
                     await cacheEntry(entry.id, entry, false);
                 } catch {
-                    // A missing article or blocked image must not stop other downloads.
+                    complete = false;
                 }
             }
         }
         await Promise.all([worker(), worker(), worker()]);
+        return complete;
     }
 
-    let running;
     async function sync(force = false) {
-        if (running) return running;
-        running = (async () => {
-            const pending = await transaction(false, tables => request(tables.outbox.count()));
-            if (!force && !pending && Date.now() - S.pref("offlineSync", 0) < 300000) return;
+        await exclusive(async () => {
+            if (!force && !(await pending()) && Date.now() - S.pref("offlineSync", 0) < 300000) return;
             await replay();
-            await downloadDocuments();
-            await preload();
-            S.prefer("offlineSync", Date.now());
-        })().finally(() => { running = undefined; });
-        return running;
+            const complete = await preload();
+            const saved = await refreshDocuments(downloadDocuments, replay);
+            if (complete && saved) S.prefer("offlineSync", Date.now());
+            else {
+                S.prefer("offlineSync", 0);
+                S.toast(t("Some articles could not be saved", "Alcuni articoli non sono stati salvati"));
+            }
+        });
     }
 
     const title = t("Offline library", "Archivio offline");
+    const sessionTitle = t("Reading session", "Sessione di lettura");
+    const saved = () => S.toast(t("Saved offline", "Salvato offline"));
     const unavailable = () => S.toast(t("Offline storage unavailable", "Archivio offline non disponibile"));
     let ready;
     async function online() {
         await open(S.base || "/");
         await account(S.uid);
         window.addEventListener("online", () => sync(true).catch(unavailable));
-        document.addEventListener("submit", event => {
-            if (new URL(event.target.action).pathname !== base + "/logout") return;
-            event.preventDefault();
-            account(undefined).finally(() => HTMLFormElement.prototype.submit.call(event.target));
-        }, true);
         sync().catch(() => {});
     }
 
     function install() {
-        S.offline = async ids => {
+        S.offline = async (ids, session = false) => {
             await ready;
-            const failures = [];
-            for (const id of new Set(ids)) {
-                try {
-                    await cacheEntry(id, S.entries?.find(entry => entry.id === id), true);
-                } catch {
-                    failures.push(id);
+            const downloaded = [];
+            let synced = false;
+            const unique = [...new Set(ids)];
+            await exclusive(async () => {
+                for (const id of unique) {
+                    try {
+                        await cacheEntry(id, S.entries?.find(entry => entry.id === id), !session);
+                        downloaded.push(id);
+                    } catch {
+                        continue;
+                    }
                 }
+                if (session && downloaded.length) {
+                    await transaction(true, tables => tables.documents.put({kind: "session", key: "active", value: downloaded}));
+                }
+                if (downloaded.length) synced = await refreshDocuments(downloadDocuments, replay);
+            });
+            if (downloaded.length !== unique.length || !synced) {
+                S.prefer("offlineSync", 0);
+                S.toast(t("Some articles could not be saved", "Alcuni articoli non sono stati salvati"));
+            } else saved();
+        };
+        S.offlineEdition = async (key, edition) => {
+            await ready;
+            const items = await S.api("edition?key=" + encodeURIComponent(key));
+            if (!items.length || items.length !== edition.ids.length) throw new Error(t("Edition unavailable", "Edizione non disponibile"));
+            for (const item of items) {
+                if (item.content.length > 2 * 1024 * 1024) throw new Error(t("Article too large", "Articolo troppo grande"));
+                item.content = await prepare(item);
             }
-            if (failures.length) S.toast(t("Some articles could not be saved", "Alcuni articoli non sono stati salvati"));
-            else S.toast(t("Saved offline", "Salvato offline"));
+            const value = {title: edition.title, items};
+            await transaction(true, tables => tables.documents.put({kind: "edition", key, value}));
+            saved();
+        };
+        S.record = async (action, body, response) => {
+            try {
+                await ready;
+                await save(action, body, response);
+            } catch {
+                unavailable();
+            }
         };
         S.enqueue = async (action, body) => {
             await ready;
@@ -330,20 +526,43 @@
         };
         S.register("offline", title, async () => {
             await ready;
-            const [entries, , queue] = await snapshot();
+            const [entries, documents, queue] = await snapshot();
             const row = S.el("div", {}, S.button(t("Sync now", "Sincronizza"), async () => {
                 await sync(true);
                 S.open("offline");
             }), S.button(t("Open offline reader", "Apri lettore offline"), () => location.assign(base + "/offline")));
+            const collections = documents.filter(doc => doc.kind === "edition" || doc.kind === "session");
             S.show(title, S.el("p", {}, entries.length + " · " + queue.length + " " + t("pending changes", "modifiche in attesa")), row,
-                ...entries.map(entry => S.el("div", {}, S.button(entry.title, () => S.read(entry.id)),
+                ...collections.map(doc => S.el("div", {}, S.button(doc.value.title || sessionTitle, () => {
+                    location.assign(base + "/offline?" + doc.kind + "=" + encodeURIComponent(doc.key));
+                }), S.button(t("Remove download", "Rimuovi download"), async () => {
+                    await transaction(true, tables => tables.documents.delete([doc.kind, doc.key]));
+                    if (doc.kind === "session") await sync(true);
+                    S.open("offline");
+                }))),
+                ...entries.map(entry => S.el("div", {}, S.button(entry.title, () => location.assign(base + "/offline?entry=" + entry.id)),
                     S.button(entry.pinned ? t("Unpin", "Rimuovi dai preferiti offline") : t("Keep offline", "Conserva offline"), async () => {
-                        await transaction(true, tables => tables.entries.put({...entry, pinned: !entry.pinned}));
+                        await transaction(true, tables => {
+                            const current = tables.entries.get(entry.id);
+                            current.onsuccess = () => {
+                                if (current.result) tables.entries.put({...current.result, pinned: !entry.pinned});
+                            };
+                        });
                         S.open("offline");
                     }))));
         });
         S.ready(() => {
             ready = online();
+            document.addEventListener("submit", event => {
+                if (new URL(event.target.action).pathname !== base + "/logout") return;
+                event.preventDefault();
+                event.stopPropagation();
+                const form = event.target;
+                ready.then(() => logout(form), () => {
+                    if (confirm(t("Offline storage could not be cleared. Log out anyway?",
+                        "Impossibile cancellare i dati offline. Uscire comunque?"))) HTMLFormElement.prototype.submit.call(form);
+                });
+            }, true);
             ready.catch(unavailable);
             if (S.id) S.tools.append(S.button(t("Keep offline", "Conserva offline"), () => S.offline([S.id])));
         });
@@ -370,10 +589,23 @@
     };
 
     let policy;
-    function shellReader(entry, documents, main, back) {
+    function articleContent(entry) {
         const article = el("article");
         policy ??= globalThis.trustedTypes?.createPolicy("html", {createHTML: x => x});
         article.innerHTML = policy ? policy.createHTML(entry.content) : entry.content;
+        return article;
+    }
+
+    function showPage(main, ...children) {
+        main.replaceChildren(...children);
+        const heading = main.querySelector("h1");
+        heading.tabIndex = -1;
+        heading.focus({preventScroll: true});
+        scrollTo(0, 0);
+    }
+
+    function shellReader(entry, documents, main, back) {
+        const article = articleContent(entry);
         const notes = documents.filter(doc => doc.kind === "note" && doc.value.entry_id === entry.id);
         const progress = documents.find(doc => doc.kind === "progress" && doc.key === String(entry.id))?.value;
         const status = btn("", () => change({status: entry.status === "read" ? "unread" : "read"}));
@@ -398,13 +630,15 @@
             const tags = el("input");
             tags.value = note.tags.join(", ");
             const save = btn(t("Save note", "Salva nota"), async () => {
-                const value = {...note, body: field.value, tags: tags.value.split(",").map(tag => tag.trim()).filter(Boolean), updated: new Date().toISOString()};
-                await enqueue("put", {kind: "note", key, value});
+                const updated = new Date(Math.max(Date.now(), (Date.parse(note.updated) || 0) + 1)).toISOString();
+                const value = {...note, body: field.value, tags: tags.value.split(",").map(tag => tag.trim()).filter(Boolean), updated};
+                await enqueue("put", {kind: "note", key, value, expected_note_updated: note.updated || ""});
                 const index = notes.findIndex(doc => doc.key === key);
                 if (index < 0) notes.push({key, value});
                 else notes[index].value = value;
                 editor.replaceChildren();
                 showNotes();
+                list.querySelectorAll("button")[2 * Math.max(0, index)]?.focus();
             });
             editor.replaceChildren(el("blockquote", note.quote), el("label", "Markdown", field), el("label", "Tag", tags), save);
             editor.scrollIntoView();
@@ -415,16 +649,17 @@
                 el("small", value.tags.join(", ")), btn(t("Edit", "Modifica"), () => edit(key, value)),
                 btn(t("Delete", "Elimina"), async () => {
                     if (!confirm(t("Delete this note?", "Eliminare questa nota?"))) return;
-                    await enqueue("remove", {kind: "note", key});
+                    await enqueue("remove", {kind: "note", key, expected_note_updated: value.updated || ""});
                     notes.splice(notes.findIndex(doc => doc.key === key), 1);
                     showNotes();
+                    list.querySelector("button")?.focus();
                 }))));
         }
         showNotes();
+        let selected;
         const add = btn(t("Highlight", "Evidenzia"), () => {
-            const selection = getSelection();
-            if (!selection?.rangeCount || !article.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
-            const range = selection.getRangeAt(0);
+            if (!selected) return;
+            const range = selected;
             const before = document.createRange();
             before.selectNodeContents(article);
             before.setEnd(range.startContainer, range.startOffset);
@@ -434,17 +669,19 @@
             const end = start + quote.length;
             edit(uuid(), {entry_id: entry.id, title: entry.title, url: entry.url, start, quote,
                 prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64), body: "", tags: []});
-            selection.removeAllRanges();
+            getSelection()?.removeAllRanges();
+            selected = undefined;
+            add.hidden = true;
         });
         add.hidden = true;
+        add.className = "highlight";
         const select = () => {
             const selection = getSelection();
-            add.hidden = !selection?.rangeCount || selection.isCollapsed || !article.contains(selection.getRangeAt(0).commonAncestorContainer);
-            if (!add.hidden) {
-                add.style.position = "fixed";
-                add.style.bottom = "1rem";
-                add.style.backgroundColor = "Canvas";
+            if (selection?.rangeCount && !selection.isCollapsed && selection.toString().trim() &&
+                article.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+                selected = selection.getRangeAt(0).cloneRange();
             }
+            add.hidden = !selected;
         };
         document.addEventListener("selectionchange", select);
         add.addEventListener("pointerdown", event => event.preventDefault());
@@ -462,11 +699,12 @@
             timer = setTimeout(() => saveProgress().catch(() => {}), 1000);
         }
         function clean() {
+            window.removeEventListener("pagehide", leave);
             document.removeEventListener("selectionchange", select);
             window.removeEventListener("scroll", scroll);
             clearTimeout(timer);
         }
-        main.replaceChildren(btn(title, async () => {
+        showPage(main, btn(title, async () => {
             clean();
             await saveProgress();
             await back();
@@ -475,51 +713,70 @@
             const p = paragraphs[progress.paragraph];
             if (p && p.textContent.trim().startsWith(progress.excerpt)) p.scrollIntoView();
             else scrollBy(0, article.getBoundingClientRect().top + article.offsetHeight * progress.percent / 100 - innerHeight / 3);
-        } else scrollTo(0, 0);
+        }
         window.addEventListener("scroll", scroll, {passive: true});
         function leave() {
             clean();
             saveProgress().catch(() => {});
         }
         window.addEventListener("pagehide", leave, {once: true});
-        return () => {
-            clean();
-            window.removeEventListener("pagehide", leave);
-        };
+        return clean;
     }
 
     async function shell() {
         await open(document.body.dataset.offlineBase);
-        owner = await transaction(false, (_, uid) => uid, true);
+        owner = await transaction(false, (_, current) => current, true);
         if (!owner) return;
+        const uid = document.body.dataset.offlineUser;
+        if (uid != null && Number(uid) !== owner.uid) return;
         const main = document.querySelector("main");
         const refresh = main.querySelector("a");
-        const target = location.pathname.match(/\/entry\/(\d+)$/)?.[1];
-        const [entries, documents] = await snapshot();
-        const requested = entries.find(entry => entry.id === Number(target));
+        const params = new URLSearchParams(location.search);
+        const target = params.get("entry") || location.pathname.match(/\/entry\/(\d+)$/)?.[1];
         let cleanup;
-        async function home() {
+        async function home(initial = false, collection = null) {
             cleanup?.();
             const [entries, documents, queue] = await snapshot();
-            const rows = entries.sort((a, b) => b.published.localeCompare(a.published)).map(entry => {
-                const read = btn(entry.title, () => {
-                    cleanup = shellReader(entry, documents, main, home);
+            const requested = entries.find(entry => entry.id === Number(target));
+            if (initial && requested) {
+                cleanup = shellReader(requested, documents, main, home);
+                return;
+            }
+            function read(entry, back = home) {
+                return btn(entry.title, () => {
+                    cleanup = shellReader(entry, documents, main, back);
                 });
-                const labels = [entry.feed, entry.starred ? "★" : "", entry.status === "read" ? t("Read", "Letto") : t("Unread", "Non letto")];
+            }
+            const groups = documents.filter(doc => doc.kind === "edition" || doc.kind === "session");
+            const collections = groups.map(doc => {
+                const label = doc.value.title || sessionTitle;
+                function contents() {
+                    const rows = doc.kind === "edition" ? doc.value.items.map(entry =>
+                        btn(entry.title, () => showPage(main, btn(label, contents), el("h1", entry.title), articleContent(entry)))) :
+                        doc.value.map(id => entries.find(entry => entry.id === id)).filter(Boolean).map(entry => read(entry, () => home(false,doc)));
+                    showPage(main, btn(title, home), el("h1", label), ...rows.map(row => el("section", row)));
+                }
+                if ((initial && params.get(doc.kind) === doc.key) || (collection?.kind === doc.kind && collection.key === doc.key)) {
+                    contents();
+                    return null;
+                }
+                return el("section", btn(label, contents));
+            });
+            if (collections.includes(null)) return;
+            const rows = entries.sort((a, b) => Date.parse(b.published) - Date.parse(a.published) || b.id - a.id).map(entry => {
+                const labels = [entry.feed, entry.starred ? t("Starred", "Preferito") : "", entry.status === "read" ? t("Read", "Letto") : t("Unread", "Non letto")];
                 const progress = documents.find(doc => doc.kind === "progress" && doc.key === String(entry.id));
                 if (progress) labels.push(progress.value.percent + "%");
-                return el("section", read, el("div", el("small", labels.filter(Boolean).join(" · "))));
+                return el("section", read(entry), el("div", el("small", labels.filter(Boolean).join(" · "))));
             });
-            main.replaceChildren(el("h1", title), refresh, el("p", queue.length + " " + t("pending changes", "modifiche in attesa")), ...rows);
-            scrollTo(0, 0);
+            showPage(main, el("h1", title), refresh, el("p", queue.length + " " + t("pending changes", "modifiche in attesa")), ...collections, ...rows);
         }
-        if (requested) cleanup = shellReader(requested, documents, main, home);
-        else await home();
+        await home(true);
         window.addEventListener("online", () => location.assign(base + "/unread"));
     }
 
     if (S) {
-        S.offlineHelpers = {operation};
+        S.offlineHelpers = {operation, redirectEdit, checkSize, cachedDocuments, refreshDocuments};
         if (S.uid) install();
     } else if (document.body.hasAttribute("data-offline-base")) {
         shell().catch(() => {});
