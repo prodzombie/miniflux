@@ -1,8 +1,15 @@
 {{ define "base" }}
 <!DOCTYPE html>
-<html>
+<html lang="{{ replace .language "_" "-" }}">
     <head>
         <meta charset="utf-8">
+        <style nonce="{{ .cspNonce }}">
+            body { color-scheme: light dark; margin: 0; font: 1rem/1.6 system-ui, sans-serif; color: #111; background: #fff; }
+            main { max-width: 32rem; margin: 20vh auto; padding: 1.5rem; }
+            h1 { font-size: 2rem; letter-spacing: -.04em; }
+            a { display: block; padding-block: 1rem; color: inherit; }
+            @media (prefers-color-scheme: dark) { body { color: #f2f2f2; background: #111; } }
+        </style>
         <title>{{ t "page.offline.title" }} - Miniflux</title>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <meta name="color-scheme" content="dark light">
@@ -10,7 +17,12 @@
         <meta name="theme-color" content="{{ theme_color .theme "dark" }}" media="(prefers-color-scheme: dark)">
     </head>
     <body>
-        <p>{{ t "page.offline.message" }} - <a href="{{ routePath "/unread" }}">{{ t "page.offline.refresh_page" }}</a>.</p>
+        <main>
+            <strong>▪ Miniflux</strong>
+            <h1>{{ t "page.offline.title" }}</h1>
+            <p>{{ t "page.offline.message" }}</p>
+            <a href="{{ routePath "/unread" }}">{{ t "page.offline.refresh_page" }}</a>
+        </main>
     </body>
 </html>
 {{end}}
