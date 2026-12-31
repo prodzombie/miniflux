@@ -199,7 +199,7 @@
         }
         mode.onchange = category.onchange = render;
         render();
-        S.show(title('mixer'), row(label(t('Order', 'Ordine'), mode), label(t('Category', 'Categoria'), category), shuffle), results);
+        S.showPage('mixer', row(label(t('Order', 'Ordine'), mode), label(t('Category', 'Categoria'), category), shuffle), results);
     });
 
     S.register('surprise', t('Surprise me', 'Sorprendimi'), async () => {
@@ -227,7 +227,7 @@
         }
         source.onchange = category.onchange = limit.onchange = () => draw().catch(S.warn);
         draw().catch(S.warn);
-        S.show(title('surprise'), row(label(t('Source','Fonte'),source), label(t('Category', 'Categoria'), category), label(t('Duration', 'Durata'), limit)),
+        S.showPage('surprise', row(label(t('Source','Fonte'),source), label(t('Category', 'Categoria'), category), label(t('Duration', 'Durata'), limit)),
             result, S.button(t('Another article', 'Un altro articolo'), draw));
     });
 
@@ -280,7 +280,7 @@
             };
             return row(toggle, el('div', {class:'sl-item'}, entryButton(e), sub(e.feed + ' · ' + minutes(length))));
         }));
-        S.show(title('session'), summary, controls, list);
+        S.showPage('session', summary, controls, list);
     }
 
     function sessionSetup(previous = null) {
@@ -321,7 +321,7 @@
         }
         length.oninput = category.onchange = () => render().catch(S.warn);
         render().catch(S.warn);
-        S.show(title('session'), row(...[5, 15, 30].map(n => S.button(minutes(n), () => {
+        S.showPage('session', row(...[5, 15, 30].map(n => S.button(minutes(n), () => {
             length.value = n;
             return render();
         }))), row(label(t('Minutes available', 'Minuti disponibili'), length), label(t('Category', 'Categoria'), category)), plan);
@@ -425,7 +425,7 @@
             timer = setTimeout(render, 200);
         };
         render();
-        S.show(title('snooze'), pending, label(t('Find an unread article to snooze', 'Cerca un articolo da rimandare'), search), results);
+        S.showPage('snooze', pending, label(t('Find an unread article to snooze', 'Cerca un articolo da rimandare'), search), results);
     });
 
     function quietEditor(feed) {
@@ -433,7 +433,7 @@
         const days = weekdays.map((name,i) => el('input', {type:'checkbox', checked:window.days.includes(i)}));
         const start = input(window.start, {type:'time'});
         const end = input(window.end, {type:'time'});
-        S.show(title('quiet'), el('h3', {}, feed.title),
+        S.showPage('quiet', el('h3', {}, feed.title),
             row(...days.map((control,i) => label(weekdays[i], control))),
             row(label(t('From', 'Dalle'), start), label(t('Until', 'Alle'), end)),
             sub(t('Overnight windows start on the selected day. Equal times allow 24 hours.',
@@ -465,7 +465,7 @@
         }
         search.oninput = render;
         render();
-        S.show(title('quiet'), sub(t('Show articles only during these hours', 'Mostra gli articoli solo in questi orari') + ' · ' + S.timezone),
+        S.showPage('quiet', sub(t('Show articles only during these hours', 'Mostra gli articoli solo in questi orari') + ' · ' + S.timezone),
             label(t('Search feeds', 'Cerca feed'), search), list);
     });
 
@@ -587,7 +587,7 @@
         };
         if (saved) saved.filters.forEach(add);
         else add();
-        S.show(title(page), form);
+        S.showPage(page, form);
     }
 
     async function filterList(kind, page) {
@@ -616,7 +616,7 @@
                 })));
         }
         const add = S.button(kind === 'rule' ? t('New rule','Nuova regola') : t('New folder','Nuova cartella'), () => editFilter(kind));
-        S.show(title(page), row(add, ...kind === 'rule' ? [
+        S.showPage(page, row(add, ...kind === 'rule' ? [
             S.button(t('Activity log','Registro attività'), showLog), S.button(title('collections'), () => S.open('collections'))
         ] : []), list);
     }
@@ -656,7 +656,7 @@
                 })));
             return first ? group : null;
         });
-        S.show(title('collections'), list);
+        S.showPage('collections', list);
     });
 
     S.feedActivity = (records, today, days) => {
@@ -698,7 +698,7 @@
                 el('span', {class:'feed-errors'}, feed.error || '')),
             el('a', {href:S.base + '/feed/' + feed.id + '/edit'}, edit),
             S.pages.has('quiet') && S.button(t('Hours','Orari'), () => quietEditor(feed)))));
-        S.show(title('health'), sub(t('Inactive after 30 days without new articles.', 'Inattivo dopo 30 giorni senza nuovi articoli.')), list);
+        S.showPage('health', sub(t('Inactive after 30 days without new articles.', 'Inattivo dopo 30 giorni senza nuovi articoli.')), list);
     });
 
     const duration = seconds => Math.floor(seconds / 3600) + ' h ' + Math.floor(seconds / 60) % 60 + ' min ' + seconds % 60 + ' s';
@@ -724,7 +724,7 @@
         }
         period.onchange = () => update().catch(S.warn);
         await update();
-        S.show(title(page), row(label(t('Period', 'Periodo'), period), label(t('Record reading time','Registra il tempo di lettura'), track)), result);
+        S.showPage(page, row(label(t('Period', 'Periodo'), period), label(t('Record reading time','Registra il tempo di lettura'), track)), result);
     }
 
     function heatmap(items, month) {

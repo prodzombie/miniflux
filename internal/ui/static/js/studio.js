@@ -43,28 +43,46 @@
         try { await fn(e); } catch (err) { warn(err); }
     }},label);
     const originalTitle = document.title;
-    let origin, opener, position;
+    const primary = document.querySelector(".primary-nav");
+    const previousTab = primary?.querySelector("[aria-current]");
+    const wasHidden = primary?.hidden;
+    const tab = document.querySelector("#studio-destination")?.content.firstElementChild.cloneNode(true);
+    let origin, opener, position, lastTool;
     const route = () => location.hash.match(/^#studio\/([a-z]+)$/)?.[1];
+    const depth = () => history.state?.studioDepth || 0;
     function close() {
         panel.close();
         if (!document.body.classList.contains("studio-view")) return;
         document.body.classList.remove("studio-view");
         document.title = originalTitle;
+        if (primary) primary.hidden = wasHidden;
+        previousTab?.setAttribute("aria-current","page");
+        tab?.removeAttribute("aria-current");
         if (route()) history.replaceState(null,"",origin);
         window.scrollTo(0,position);
         opener?.focus({preventScroll:true});
     }
+    function dismiss() {
+        if (route() && depth()) history.go(-depth());
+        else close();
+    }
     function show(title,...nodes) {
-        const exit = button(t("Close","Chiudi"), close);
-        const home = button("Studio",()=>S.open("library"));
+        const current = route();
+        const exit = button("×", dismiss);
+        exit.className = "studio-close";
+        exit.setAttribute("aria-label",t("Close","Chiudi"));
+        const home = button("Studio",()=>depth()===2 ? history.back() : S.open("library"));
+        home.className = "studio-home";
         const heading = el("h2",{id:"studio-title",tabindex:-1},title);
-        const page = !!route();
         const header = el("header",{},home,heading,exit);
-        if (page && route()==="library") home.hidden = true;
+        home.hidden = current==="library" && title==="Studio";
         panel.replaceChildren(header,...nodes.flat().filter(x => x != null && x !== false));
-        if (page) {
+        if (current) {
             if (panel.matches(":modal")) panel.close();
             document.body.classList.add("studio-view");
+            if (primary) primary.hidden = false;
+            previousTab?.removeAttribute("aria-current");
+            tab?.setAttribute("aria-current","page");
             document.title = title + " · Miniflux";
             if (!panel.open) panel.show();
             window.scrollTo(0,0);
@@ -72,18 +90,21 @@
         panel.scrollTop = 0;
         heading.focus({preventScroll:true});
     }
-    async function open(id, restore=false) {
+    async function open(id, restore=false, trigger=document.activeElement) {
         if (id!=="library" && !pages.has(id)) return;
+        const current = route();
         if (!document.body.classList.contains("studio-view")) {
-            origin = location.pathname + location.search + (route() ? "" : location.hash);
-            opener = document.activeElement;
+            origin = location.pathname + location.search + (current ? "" : location.hash);
+            opener = trigger;
             position = window.scrollY;
+            lastTool = null;
         }
-        if (!restore && route()!==id) {
-            const method = route() ? "replaceState" : "pushState";
-            history[method](null, "", "#studio/" + id);
+        if (!restore && current!==id) {
+            const push = !current || (current==="library" && depth()===1);
+            const studioDepth = !current ? 1 : push ? 2 : depth();
+            history[push ? "pushState" : "replaceState"]({studioDepth},"","#studio/" + id);
         }
-        if (id==="library") return launcher();
+        if (id==="library") return launcher(restore);
         const page = pages.get(id);
         show(page.title,el("p",{role:"status"},t("Loading…","Caricamento…")));
         try {
@@ -92,17 +113,58 @@
             if (route()===id) show(page.title,el("p",{role:"alert"},err.message),button(t("Retry","Riprova"),()=>S.open(id)));
         }
     }
-    function launcher() {
+    function launcher(restore) {
         const sections = [
-            [t("Read","Leggi"),"session mixer continue surprise offline"],
+            [t("Read","Leggi"),"session continue mixer surprise offline"],
             [t("Organize","Organizza"),"folders snooze quiet autopilot collections duplicates"],
-            [t("Explore","Esplora"),"notes series editions rabbit diff past"],
+            [t("Explore","Esplora"),S.id ? "series editions rabbit past" : "notes series editions rabbit diff past"],
             [t("Activity","Attività"),"health heatmap wrapped"]
         ];
-        const item = id => pages.has(id) && button(pages.get(id).title, () => S.open(id));
-        show(t("Library","Biblioteca"),...sections.map(([title,ids],index) =>
-            el("details",{class:"studio-section",open:index===0},el("summary",{},title),el("div",{},ids.split(" ").map(item)))),
-            item("reading"));
+        const item = id => {
+            if (!pages.has(id)) return null;
+            const link = el("a",{href:"#studio/"+id},pages.get(id).title);
+            link.addEventListener("click",event=>{
+                if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                lastTool = id;
+                S.open(id);
+            });
+            return link;
+        };
+        const wide = matchMedia("(min-width: 720px)").matches;
+        const groups = sections.map(([title,ids],index)=>{
+            const list = ids.split(" ");
+            const expanded = restore && lastTool ? list.includes(lastTool) : index===0 && !S.id;
+            return el("details",{class:"studio-section",open:wide || expanded},
+                el("summary",{},title),el("div",{},list.map(item)));
+        });
+        const search = button(t("Find a command","Cerca un comando"),()=>S.palette());
+        search.className = "studio-search";
+        search.append(el("kbd",{},"⌘ / Ctrl K"));
+        show("Studio", S.palette && search,
+            !!S.id && el("h3",{class:"studio-context"},t("This article","Questo articolo")),tools,
+            el("nav",{class:"studio-library","aria-label":"Studio"},groups),
+            !S.id && el("div",{class:"studio-preferences"},item("reading")));
+        if (restore && lastTool) panel.querySelector('a[href="#studio/'+lastTool+'"]')?.focus();
+    }
+    function navigation() {
+        if (!tab || !primary) return;
+        function activate(event) {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            if (route() && depth()===2) history.back();
+            else open("library",false,event.currentTarget);
+        }
+        tab.addEventListener("click",activate);
+        primary.append(tab);
+        const reader = document.querySelector(".reader-bar");
+        if (reader) {
+            const shortcut = button("",activate);
+            shortcut.className = "studio-reader-tab";
+            shortcut.title = "Studio";
+            shortcut.append(tab.querySelector("svg").cloneNode(true),el("span",{class:"sr-only"},"Studio"));
+            reader.insertBefore(shortcut,reader.querySelector("details"));
+        }
     }
     async function api(path, data) {
         if (!uid) throw Error(t("Sign in again","Accedi di nuovo"));
@@ -185,6 +247,9 @@
         article:document.querySelector(".entry-content"),timezone:body.studioZone || "UTC",entries:[],feeds:[],
         ready:fn=>callbacks.push(fn),register:(id,title,run)=>pages.set(id,{title,run}),
         open,close,
+        showPage:(id,...nodes)=>{
+            if (route()===id) show(pages.get(id).title,...nodes);
+        },
         render:(node,html)=>{
             articleHTMLPolicy ??= trustedTypes.createPolicy("html",{createHTML: x=>x});
             node.innerHTML = articleHTMLPolicy.createHTML(html);
@@ -203,13 +268,11 @@
     if (!uid) return;
     queueMicrotask(() => {
         document.body.append(panel,feedback);
-        tools.append(button("Studio",()=>S.open("library")));
-        if (!S.id) for (const id of ["session","mixer"]) tools.append(button(pages.get(id).title,()=>S.open(id)));
-        else tools.append(button(t("Snooze","Rimanda"),()=>S.snooze(S.id)));
-        document.querySelector(".topbar")?.after(tools);
+        navigation();
+        if (S.id) tools.append(button(t("Snooze","Rimanda"),()=>S.snooze(S.id)));
         panel.addEventListener("keydown",event=>{
             event.stopPropagation();
-            if (event.key==="Escape" && route()) close();
+            if (event.key==="Escape" && route()) dismiss();
         });
         window.addEventListener("popstate",()=>route() ? open(route(),true) : close());
         for (const fn of callbacks) Promise.resolve().then(fn).catch(warn);
@@ -217,7 +280,9 @@
         api("alerts").then(items=>{
             const notice=items.find(x=>!pref("notice-"+x.id,false));
             if (notice) {
-                tools.append(button("● "+t("Alerts","Avvisi"),()=>{
+                tab?.classList.add("has-alerts");
+                tools.prepend(button(t("Alerts","Avvisi"),()=>{
+                    tab?.classList.remove("has-alerts");
                     for (const item of items) prefer("notice-"+item.id,true);
                     show(t("Alerts","Avvisi"),...items
                         .map(x=>button(x.message+" · "+x.title,()=>read(x.entry_id))));

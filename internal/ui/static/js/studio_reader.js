@@ -235,6 +235,7 @@
             event.preventDefault();
         });
         S.show(t("Commands", "Comandi"), input, list);
+        input.setAttribute("aria-label", input.placeholder);
         input.focus();
         render();
         S.load().then(() => {
@@ -293,7 +294,7 @@
         });
         const track = el("input", {type: "checkbox", checked: tracking()});
         track.addEventListener("change", () => { track.checked = S.toggleTracking(track.checked); });
-        S.show(settingsTitle, ...controls,
+        S.showPage("reading", ...controls,
             el("label", {}, track, " ", t("Record active reading time and completions for statistics", "Registra tempo di lettura attiva e completamenti per le statistiche")),
             ...swipeControls);
     }
@@ -475,7 +476,7 @@
             if (!matches.length) list.append(empty());
         }
         search.addEventListener("input", render);
-        S.show(notesTitle, search, row(
+        S.showPage("notes", search, row(
             button(t("Random highlight", "Citazione casuale"), () => {
                 if (matches.length) editNote(matches[Math.floor(Math.random() * matches.length)][0]);
             }),
@@ -495,7 +496,7 @@
             }
             return null;
         });
-        S.show(continueTitle, list);
+        S.showPage("continue", list);
     }
 
     let progress;
@@ -634,7 +635,7 @@
     S.register("continue", continueTitle, continueReading);
     S.register("reading", settingsTitle, settings);
     S.ready(() => {
-        S.tools.append(button("⌘ / Ctrl K", palette));
+        S.palette = palette;
         document.addEventListener("keydown", event => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
                 if (event.isComposing || event.target.closest("input,textarea,select,[contenteditable=true]")) return;
@@ -646,9 +647,11 @@
         }, true);
         if (!S.article) return;
         zenButton = button(zenTitle, () => zen());
-        const controls = row(zenButton, button(settingsTitle, settings), button(notesTitle, library));
-        controls.classList.add("sr-controls");
-        S.article.before(controls);
+        zenButton.className = "sr-exit-zen";
+        S.article.before(zenButton);
+        S.tools.prepend(button(zenTitle, () => { S.close(); zen(true); }),
+            button(t("Text size & display", "Testo e aspetto"), () => S.open("reading")),
+            button(t("Notes", "Note"), () => S.open("notes")));
         applyLayout();
         zen(S.pref("zen", false));
         setupCode();

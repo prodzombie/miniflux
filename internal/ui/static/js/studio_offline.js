@@ -532,7 +532,7 @@
                 S.open("offline");
             }), S.button(t("Open offline reader", "Apri lettore offline"), () => location.assign(base + "/offline")));
             const collections = documents.filter(doc => doc.kind === "edition" || doc.kind === "session");
-            S.show(title, S.el("p", {}, entries.length + " · " + queue.length + " " + t("pending changes", "modifiche in attesa")), row,
+            S.showPage("offline", S.el("p", {}, entries.length + " · " + queue.length + " " + t("pending changes", "modifiche in attesa")), row,
                 ...collections.map(doc => S.el("div", {}, S.button(doc.value.title || sessionTitle, () => {
                     location.assign(base + "/offline?" + doc.kind + "=" + encodeURIComponent(doc.key));
                 }), S.button(t("Remove download", "Rimuovi download"), async () => {

@@ -39,6 +39,7 @@ func TestNavigation(t *testing.T) {
 	}
 	list := render("unread_entries")
 	for _, selector := range []string{
+		"#studio-destination a.studio-tab[href='#studio/library'] svg[aria-hidden=true]",
 		".brand[href='/rss/starred']",
 		".account form[action='/rss/logout'][method=post] input[name=csrf][value=form_token]",
 		".primary-nav:not([hidden]) a[aria-current=page][href='/rss/unread']",

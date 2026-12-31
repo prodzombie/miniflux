@@ -1,6 +1,6 @@
 # Reading Studio
 
-Open **Studio** below the top bar. The library groups tools under Read, Organize, Explore and Activity. Each tool has its own screen under `#studio/`. Back returns to the article or list. The existing public APIs and third-party clients keep their own entry lists. Studio actions that change a star or read status update the same entry those clients see. New controls use Italian for Italian locales and English elsewhere.
+Open **Studio** from the bottom navigation. In the reader, use the four-square icon beside More to access the current article’s tools. The library groups tools under Read, Organize, Explore and Activity. Each tool has its own screen under `#studio/`. Back returns to the article or list. The existing public APIs and third-party clients keep their own entry lists. Studio actions that change a star or read status update the same entry those clients see. New controls use Italian for Italian locales and English elsewhere.
 
 ## Read
 

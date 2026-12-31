@@ -13,7 +13,7 @@ async function login(page, username = "studio") {
     await page.locator('input[name="username"]').fill(username);
     await page.locator('input[name="password"]').fill(password);
     await page.locator('input[name="password"]').press("Enter");
-    await page.locator(".studio-tools").waitFor();
+    await page.locator(".primary-nav .studio-tab").waitFor();
 }
 
 async function visualChecks(page, engine) {
@@ -76,6 +76,7 @@ async function crossDevice(browser,page,id) {
         await panel.getByRole("button",{name:"Start session",exact:true}).click();
         await peer.waitForURL(/\/entry\/\d+$/);
         await peer.reload();
+        await peer.locator(".studio-reader-tab").click();
         await peer.locator(".studio-tools").getByRole("button",{name:"Session",exact:true}).waitFor();
         await page.evaluate(()=>window.Studio.open("session"));
         await page.locator(".studio-panel").getByText("Reading plan",{exact:true}).waitFor();
@@ -118,9 +119,26 @@ for (const engine of [chromium, webkit]) {
         page.on("pageerror", error => errors.push(error.message));
         await login(page);
         const dialog = page.locator(".studio-panel");
-        await page.locator(".studio-tools").getByText("Studio", {exact: true}).click();
+        const studioTab = page.locator(".primary-nav .studio-tab");
+        assert.equal(await page.locator(".primary-nav a").count(),5);
+        await studioTab.click();
+        assert.equal(await page.locator(".primary-nav [aria-current=page]").count(),1);
+        assert.equal(await studioTab.getAttribute("aria-current"), "page");
+        assert.equal(await dialog.getByText("0", {exact:true}).count(),0);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({state:"hidden"});
+        assert.equal(await studioTab.evaluate(link => link === document.activeElement),true);
+        await studioTab.click();
+        await dialog.getByRole("link",{name:"Reading session", exact:true}).click();
+        await page.goBack();
+        await dialog.getByRole("heading",{name:"Studio",exact:true}).waitFor();
+        await page.evaluate(()=>window.Studio.showPage("session","stale response"));
+        assert.equal(await dialog.getByText("stale response").count(),0);
+        await page.goBack();
+        await page.locator(".primary-nav [aria-current=page]:not(.studio-tab)").waitFor();
+        await page.locator(".primary-nav .studio-tab").click();
         await dialog.locator("summary").filter({hasText:/^(Explore|Esplora)$/}).click();
-        await dialog.getByRole("button", {name: /^(Series Mode|Serie)$/}).click();
+        await dialog.getByRole("link", {name: /^(Series Mode|Serie)$/}).click();
         await dialog.locator("summary").filter({hasText: "Field notes"}).click();
         await dialog.getByText("Field notes part 2", {exact: true}).waitFor();
         const result = await page.evaluate(async () => {
@@ -163,12 +181,16 @@ for (const engine of [chromium, webkit]) {
         assert.equal(result.type, "application/epub+zip");
         assert.ok(result.size > 100);
         await page.goto(base + "/unread/entry/" + result.ids[0]);
+        await page.locator(".studio-reader-tab").click();
+        await dialog.getByRole("button",{name:"Zen mode",exact:true}).click();
+        await page.getByRole("button",{name:"Exit Zen",exact:true}).click();
+        await page.locator(".studio-reader-tab").click();
         await page.locator(".studio-tools").getByRole("button", {name: /^(Article Diff|Confronto versioni)$/}).click();
         await dialog.locator("ins").filter({hasText: "Revised"}).waitFor();
         assert.equal(await dialog.locator("select").first().locator("option").count(), 2);
         await dialog.getByRole("button", {name: "Studio", exact: true}).click();
         await dialog.locator("summary").filter({hasText:/^(Explore|Esplora)$/}).click();
-        await dialog.getByRole("button", {name: /^(Editions|Edizioni)$/}).click();
+        await dialog.getByRole("link", {name: /^(Editions|Edizioni)$/}).click();
         await dialog.locator(".sa-row").filter({hasText: "Test edition"})
             .getByRole("button", {name: /^(Read|Leggi)$/}).first().click();
         await dialog.getByRole("button", {name: /^(Save offline|Salva offline)$/}).waitFor();

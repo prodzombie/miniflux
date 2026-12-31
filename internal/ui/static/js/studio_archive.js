@@ -43,7 +43,7 @@
 
   function show(page, ...nodes) {
     const body = el("div", {class: "sa-body"}, ...nodes);
-    S.show(titles[page], body);
+    S.showPage(page, body);
     return body;
   }
 
@@ -589,7 +589,7 @@ function articleDiff(before, after) {
           action(t("Read version", "Leggi versione"), async () => {
             const versions = await S.api("history?id=" + entry.id);
             const version = versions.find(item => Date.parse(item.at) <= Date.parse(at));
-            show("past", back(() => S.show(titles.past, body)), heading(entry.title),
+            show("past", back(() => S.showPage("past", body)), heading(entry.title),
               muted([entry.feed, date(at), status(entry)].join(" · ")),
               version ? reader(version) : muted(t("Version unavailable", "Versione non disponibile")));
           })), t("No recorded articles for this date", "Nessun articolo registrato per questa data"), true));
@@ -719,7 +719,7 @@ function articleDiff(before, after) {
 
   S.ready(async () => {
     if (S.id) {
-      for (const id of ["diff", "rabbit"]) S.tools.append(action(titles[id], () => S.open(id)));
+      S.tools.append(action(titles.diff, () => S.open("diff")));
     }
     try {
       const followed = Object.values(await S.all("series")).filter(series => series.follow);

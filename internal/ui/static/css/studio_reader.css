@@ -76,24 +76,18 @@
     line-height: var(--readerLine);
 }
 
-.sr-controls {
-    font: 500 .8125rem var(--font-family);
-    margin-bottom: .75rem;
-}
-
-.sr-zen .sr-controls {
+.sr-exit-zen { display: none; }
+.sr-zen .sr-exit-zen {
+    display: block;
     position: fixed;
-    bottom: var(--bottom-inset);
-    right: var(--gutter);
-    border-radius: 8px;
+    bottom: calc(12px + var(--bottom-inset));
+    inset-inline-end: var(--gutter);
+    border-radius: 999px;
     background: var(--surface);
     border: 1px solid var(--line);
-    padding-inline: .75rem;
+    padding-inline: 1rem;
+    font: 500 .875rem var(--font-family);
     z-index: 12;
-}
-
-.sr-zen .sr-controls button:not(:first-child) {
-    display: none;
 }
 
 .sr-meter {
