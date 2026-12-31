@@ -1,44 +1,49 @@
+// Only the public shell and its versioned script belong in Cache Storage.
+const scope = self.registration.scope;
+const shell = new URL("offline", scope).href;
+const cachePrefix = "miniflux-shell:" + scope + ":";
+const cacheName = cachePrefix + self.location.pathname;
 
-// Incrementing OFFLINE_VERSION will kick off the install event and force
-// previously cached resources to be updated from the network.
-const OFFLINE_VERSION = 2;
-const CACHE_NAME = "offline";
+async function installShell() {
+    const options = {credentials: "omit", cache: "reload", redirect: "error"};
+    const page = await fetch(shell, options);
+    if (!page.ok) throw new Error("Offline shell unavailable");
+    const src = (await page.clone().text()).match(/src="([^"]+\/offline-reader\.js)"/)?.[1];
+    if (!src) throw new Error("Offline script missing");
+    const url = new URL(src, scope);
+    if (!url.href.startsWith(scope)) throw new Error("Invalid offline script");
+    const script = await fetch(url.href, options);
+    if (!script.ok) throw new Error("Offline script unavailable");
+    const cache = await caches.open(cacheName);
+    await cache.put(url.href, script);
+    await cache.put(shell, page);
+}
 
-self.addEventListener("install", (event) => {
-    event.waitUntil(
-        (async () => {
-            const cache = await caches.open(CACHE_NAME);
-
-            // Setting {cache: 'reload'} in the new request will ensure that the
-            // response isn't fulfilled from the HTTP cache; i.e., it will be from
-            // the network.
-            await cache.add(new Request(OFFLINE_URL, { cache: "reload" }));
-        })()
-    );
-
-    // Force the waiting service worker to become the active service worker.
-    self.skipWaiting();
+self.addEventListener("install", event => {
+    event.waitUntil(installShell().then(() => self.skipWaiting()));
 });
 
-self.addEventListener("fetch", (event) => {
-    // We proxify requests through fetch() only if we are offline because it's slower.
-    if (navigator.onLine === false && event.request.mode === "navigate") {
-        event.respondWith(
-            (async () => {
-                try {
-                    // Always try the network first.
-                    const networkResponse = await fetch(event.request);
-                    return networkResponse;
-                } catch (error) {
-                    // catch is only triggered if an exception is thrown, which is likely
-                    // due to a network error.
-                    // If fetch() returns a valid HTTP response with a response code in
-                    // the 4xx or 5xx range, the catch() will NOT be called.
-                    const cache = await caches.open(CACHE_NAME);
-                    const cachedResponse = await cache.match(OFFLINE_URL);
-                    return cachedResponse;
-                }
-            })()
-        );
+self.addEventListener("activate", event => {
+    event.waitUntil((async () => {
+        for (const name of await caches.keys()) {
+            if (name.startsWith(cachePrefix) && name !== cacheName) await caches.delete(name);
+        }
+        await self.clients.claim();
+    })());
+});
+
+self.addEventListener("fetch", event => {
+    const request = event.request;
+    if (request.method !== "GET" || !request.url.startsWith(scope)) return;
+    if (request.mode === "navigate") {
+        event.respondWith(fetch(request).catch(async () => {
+            const cache = await caches.open(cacheName);
+            return await cache.match(shell) || Response.error();
+        }));
+    } else if (request.destination === "script" && request.url.endsWith("/offline-reader.js")) {
+        event.respondWith((async () => {
+            const cache = await caches.open(cacheName);
+            return await cache.match(request) || fetch(request);
+        })());
     }
 });

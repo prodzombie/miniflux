@@ -94,7 +94,7 @@ func GenerateStylesheetsBundles() error {
 	for bundleName, srcFiles := range bundles {
 		var buffer bytes.Buffer
 
-		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css") {
+		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css", "css/studio.css", "css/studio_lists.css", "css/studio_archive.css", "css/studio_reader.css") {
 			fileData, err := stylesheetFiles.ReadFile(srcFile)
 			if err != nil {
 				return err
@@ -125,7 +125,13 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 			"js/keyboard_handler.js",
 			"js/reading.js",
 			"js/app.js",
+			"js/studio.js",
+			"js/studio_offline.js",
+			"js/studio_lists.js",
+			"js/studio_archive.js",
+			"js/studio_reader.js",
 		},
+		"offline-reader": {"js/studio_offline.js"},
 		"service-worker": {
 			"js/service_worker.js",
 		},
@@ -159,6 +165,13 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 			return err
 		}
 
+		if bundleName == "service-worker" {
+			script, err := javascriptFiles.ReadFile("js/studio_offline.js")
+			if err != nil {
+				return err
+			}
+			minifiedData = append(minifiedData, []byte("\n// offline shell "+crypto.HashFromBytes(script))...)
+		}
 		JavascriptBundles[bundleName+".js"] = asset{
 			Data:     minifiedData,
 			Checksum: crypto.HashFromBytes(minifiedData),

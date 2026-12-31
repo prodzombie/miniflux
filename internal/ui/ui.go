@@ -27,9 +27,17 @@ func Serve(store *storage.Storage, pool *worker.Pool) http.Handler {
 
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /studio/{action}", handler.readingStudio)
+	mux.HandleFunc("POST /studio/{action}", handler.readingStudio)
+
 	// Static assets.
 	mux.HandleFunc("GET /stylesheets/{checksum}/{filename}", handler.showStylesheet)
-	mux.HandleFunc("GET /js/{checksum}/{filename}", handler.showJavascript)
+	mux.HandleFunc("GET /js/{checksum}/{filename}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("filename") == "service-worker.js" {
+			w.Header().Set("Service-Worker-Allowed", handler.routePath("/"))
+		}
+		handler.showJavascript(w, r)
+	})
 	mux.HandleFunc("GET /icon/{checksum}/{filename}", handler.showAppIcon)
 	mux.HandleFunc("GET /favicon.ico", handler.showFavicon)
 	mux.HandleFunc("GET /manifest.json", handler.showWebManifest)

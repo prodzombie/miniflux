@@ -43,6 +43,7 @@
     {{ end }}
     {{ if .user }}
         {{ if not .user.KeyboardShortcuts }}data-disable-keyboard-shortcuts="true"{{ end }}
+        data-studio-user="{{ .user.ID }}" data-studio-zone="{{ .user.Timezone }}"
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
     {{ end }}>
 

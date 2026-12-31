@@ -750,6 +750,7 @@ function handleFetchOriginalContentAction() {
                     articleHTMLPolicy = trustedTypes.createPolicy('html', {createHTML: html => html});
                 }
                 document.querySelector(".entry-content").innerHTML = articleHTMLPolicy.createHTML(data.content);
+                window.Studio?.refreshArticle?.();
                 const entryReadingtimeElement = document.querySelector(".entry-reading-time");
                 if (entryReadingtimeElement) {
                     entryReadingtimeElement.textContent = data.reading_time;
@@ -1088,6 +1089,7 @@ function initializeServiceWorker() {
         if (serviceWorkerURL) {
             const ttpolicy = trustedTypes.createPolicy('url', {createScriptURL: src => src});
             navigator.serviceWorker.register(ttpolicy.createScriptURL(serviceWorkerURL), {
+                scope: document.body.dataset.addSubscriptionUrl.replace(/subscribe$/, ""),
                 type: "module"
             }).catch((error) => {
                 console.error("Service Worker registration failed:", error);

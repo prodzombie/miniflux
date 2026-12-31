@@ -453,13 +453,13 @@ func (s *Storage) SetEntriesStatusAndCountVisible(userID int64, entryIDs []int64
 			WHERE
 				user_id=$2 AND
 				id=ANY($3)
-			RETURNING feed_id
+			RETURNING feed_id,id
 		)
 		SELECT count(*)
 		FROM updated u
 			JOIN feeds f ON (f.id = u.feed_id)
 			JOIN categories c ON (c.id = f.category_id)
-		WHERE NOT f.hide_globally AND NOT c.hide_globally
+		WHERE NOT f.hide_globally AND NOT c.hide_globally AND studio_visible($2,u.id,f.id)
 	`
 	var visible int
 	if err := s.db.QueryRow(query, status, userID, pq.Array(entryIDs)).Scan(&visible); err != nil {

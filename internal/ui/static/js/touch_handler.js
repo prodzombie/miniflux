@@ -4,6 +4,11 @@ class TouchHandler {
     }
 
     reset() {
+        window.Studio?.swipeHint?.(0);
+        if (this.touch?.element && this.touch.moved) {
+            this.touch.element.style.transitionDuration = "0.15s";
+            this.touch.element.style.transform = "none";
+        }
         this.touch = {
             start: { x: -1, y: -1 },
             move: { x: -1, y: -1 },
@@ -56,6 +61,7 @@ class TouchHandler {
 
         const distance = this.calculateDistance();
         const absDistance = Math.abs(distance);
+        window.Studio?.swipeHint?.(distance);
 
         if (absDistance > 0) {
             this.touch.moved = true;
@@ -75,12 +81,8 @@ class TouchHandler {
 
         if (this.touch.element !== null) {
             if (Math.abs(this.calculateDistance()) > 75) {
-                toggleEntryStatus(this.touch.element);
-            }
-
-            if (this.touch.moved) {
-                this.touch.element.style.transitionDuration = "0.15s";
-                this.touch.element.style.transform = "none";
+                if (window.Studio?.swipe) window.Studio.swipe(this.touch.element, this.calculateDistance());
+                else toggleEntryStatus(this.touch.element);
             }
         }
 
@@ -99,12 +101,13 @@ class TouchHandler {
     }
 
     onContentTouchMove(event) {
-        if (event.touches === undefined || event.touches.length !== 1 || this.element === null) {
+        if (event.touches === undefined || event.touches.length !== 1 || this.touch.start.x < 0) {
             return;
         }
 
         this.touch.move.x = event.touches[0].clientX;
         this.touch.move.y = event.touches[0].clientY;
+        window.Studio?.swipeHint?.(Date.now() - this.touch.time <= 1000 ? this.calculateDistance() : 0, true);
     }
 
     onContentTouchEnd(event) {
@@ -116,7 +119,9 @@ class TouchHandler {
             const distance = this.calculateDistance();
             const absDistance = Math.abs(distance);
             if (absDistance > 75) {
-                if (distance > 0) {
+                if (window.Studio?.swipe) {
+                    window.Studio.swipe(document.querySelector(".entry"), distance, true);
+                } else if (distance > 0) {
                     goToPage("previous");
                 } else {
                     goToPage("next");

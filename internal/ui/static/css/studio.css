@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.studio-tools {
+    display:flex;
+    align-items:center;
+    width:min(100%, calc(var(--content-width) + 2 * var(--gutter)));
+    padding-inline:var(--gutter);
+    margin:0 auto 12px;
+    gap:6px;
+    overflow:auto;
+    scrollbar-width:none;
+}
+.sr-zen .studio-tools {display:none}
+.studio-tools button, .studio-panel button {
+    background:var(--subtle);
+    border-radius:9px;
+    padding:7px 12px;
+    font-weight:550;
+    font-size:.875rem;
+    line-height:1.35;
+    text-align:start;
+}
+.studio-tools button {flex:none; min-height:38px}
+.studio-tools button:first-child, .studio-panel button:hover, .studio-tools button:hover {
+    background:var(--ink);
+    color:var(--paper);
+}
+.studio-panel {
+    color:var(--ink);
+    background:var(--paper);
+    width:min(740px,96vw);
+    max-height:87dvh;
+    margin:auto;
+    padding:0 clamp(16px,4vw,32px) 28px;
+    border:1px solid var(--line);
+    border-radius:18px;
+    overscroll-behavior:contain;
+    box-shadow:0 12px 60px #0002;
+}
+.studio-panel::backdrop {background:#080d1666}
+.studio-panel > header {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    padding:16px 0;
+    border-bottom:1px solid var(--line);
+    margin-bottom:22px;
+    position:sticky;
+    top:0;
+    background:var(--paper);
+    z-index:2;
+}
+.studio-panel > header h2 {flex:1; text-align:center}
+.studio-panel button:disabled {opacity:.55}
+.studio-panel :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+    border:1px solid var(--line);
+    background:var(--surface);
+    padding:8px;
+    border-radius:7px;
+    max-width:100%;
+    font-size:1rem;
+}
+.studio-panel textarea {display:block;width:100%;min-height:8rem}
+.studio-panel label {font-size:.875rem}
+.studio-panel :is(img,video,iframe,svg) {max-width:100%}
+.studio-panel pre {overflow:auto}
+.studio-section {margin-block:24px}
+.studio-section h3 {margin-bottom:10px;font-size:.88rem;color:var(--muted)}
+.studio-section > div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.studio-toast {
+    position:fixed;bottom:calc(16px + var(--bar-bottom));left:50%;transform:translateX(-50%);
+    background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:12px;z-index:101;
+    width:max-content;max-width:90vw;
+}
+.studio-toast button {text-decoration:underline;margin-inline-start:1rem;color:inherit;background:transparent}
+@media (max-width:560px) {
+    .studio-panel {width:100%;max-width:100%;margin:auto 0 0;max-height:92dvh;border-radius:20px 20px 0 0;padding-bottom:calc(26px + var(--bottom-inset))}
+    .studio-panel > header h2 {font-size:1.05rem}
+}
