@@ -391,6 +391,9 @@ func (s *Storage) ArchiveEntries(status string, interval time.Duration, limit in
 				starred is false AND
 				share_code='' AND
 				created_at < now() - $2::interval
+				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id
+					AND d.kind IN ('snooze','collection','pin') AND d.key=entries.id::text
+					AND (d.kind!='snooze' OR (d.data->>'until')::timestamptz>now()))
 			ORDER BY created_at ASC
 			FOR UPDATE SKIP LOCKED
 			LIMIT $3
@@ -574,6 +577,7 @@ func (s *Storage) MarkGloballyVisibleFeedsAsRead(userID int64) error {
 			AND entries.status=$3
 			AND feeds.hide_globally IS FALSE
 			AND categories.hide_globally IS FALSE
+			AND studio_visible(entries.user_id,entries.id,entries.feed_id)
 	`
 	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread)
 	if err != nil {

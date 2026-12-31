@@ -236,6 +236,11 @@ func (e *EntryQueryBuilder) WithOffset(offset int) *EntryQueryBuilder {
 	return e
 }
 
+func (e *EntryQueryBuilder) WithStudioVisibility() *EntryQueryBuilder {
+	e.conditions = append(e.conditions, "studio_visible(e.user_id,e.id,e.feed_id)")
+	return e
+}
+
 func (e *EntryQueryBuilder) WithGloballyVisible() *EntryQueryBuilder {
 	e.conditions = append(e.conditions, "c.hide_globally IS FALSE")
 	e.conditions = append(e.conditions, "f.hide_globally IS FALSE")

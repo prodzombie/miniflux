@@ -14,6 +14,9 @@ import (
 )
 
 func runCleanupTasks(store *storage.Storage) {
+	if err := store.CleanStudio(); err != nil {
+		slog.Error("Reading Studio cleanup failed", "error", err)
+	}
 	if nbWebSessions, err := store.CleanOldWebSessions(config.Opts.CleanupRemoveSessionsInterval()); err != nil {
 		slog.Error("Unable to clean old web sessions", slog.Any("error", err))
 	} else {
