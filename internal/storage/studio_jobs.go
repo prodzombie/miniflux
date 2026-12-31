@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: Copyright The Miniflux Authors. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 package storage
@@ -66,27 +67,44 @@ func studioIndex(raw, content string) (string, string, string, string, int) {
 			}
 		}
 	}
-	words := strings.Fields(text.String())
-	plain := strings.Join(words, " ")
+	var normalized strings.Builder
+	normalized.Grow(text.Len())
+	words := 0
+	for word := range strings.FieldsSeq(text.String()) {
+		if words > 0 {
+			normalized.WriteByte(' ')
+		}
+		normalized.WriteString(word)
+		words++
+	}
+	plain := normalized.String()
 	digest := ""
-	if len(words) >= 20 {
+	if words >= 20 {
 		sum := sha256.Sum256([]byte(plain))
 		digest = hex.EncodeToString(sum[:])
 	}
-	preview := []rune(plain)
+	preview := plain
+	if len(plain) > 4096 {
+		count := 0
+		for offset := range plain {
+			if count == 4096 {
+				preview = strings.Clone(plain[:offset])
+				break
+			}
+			count++
+		}
+	}
 	encoded, _ := json.Marshal(links)
-	return studioURL(nil, raw), digest, string(encoded), string(preview[:min(4096, len(preview))]), len(words)
+	return studioURL(nil, raw), digest, string(encoded), preview, words
 }
 
-// Missing metadata is the durable queue, including articles imported by the API.
-// Lock just the bounded batch so updates cannot race an obsolete index write.
 func (s *Storage) indexStudioBatch() (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT e.id,e.url,coalesce(e.content,''),e.reading_time,u.default_reading_speed,u.cjk_reading_speed
+	rows, err := tx.Query(`SELECT e.id,e.url,coalesce(e.content,''),e.reading_time,coalesce(u.default_reading_speed,265),coalesce(u.cjk_reading_speed,500)
 	 FROM entries e JOIN users u ON e.user_id=u.id WHERE NOT EXISTS (SELECT FROM studio_metadata m WHERE m.entry_id=e.id)
 	 ORDER BY e.id DESC LIMIT 50 FOR UPDATE OF e SKIP LOCKED`)
 	if err != nil {
@@ -143,7 +161,7 @@ func (s *Storage) runStudioUser(uid int64, loc *time.Location) error {
 }
 
 func (s *Storage) runStudioJobs() error {
-	rows, err := s.db.Query(`SELECT id,timezone FROM users u WHERE EXISTS (
+	rows, err := s.db.Query(`SELECT id,coalesce(timezone,'UTC') FROM users u WHERE EXISTS (
 	 SELECT FROM studio_docs WHERE user_id=u.id AND kind IN ('rule','schedule'))`)
 	if err != nil {
 		return err
@@ -199,20 +217,49 @@ func (s *Storage) RunStudioScheduler() {
 func (s *Storage) CleanStudio() error {
 	_, err := s.db.Exec(`
 	 DELETE FROM studio_history WHERE until_at<now()-interval '60 days';
-	 DELETE FROM studio_history WHERE id IN (SELECT id FROM (
-	   SELECT id,row_number() OVER (PARTITION BY entry_id ORDER BY id DESC) AS seq
-	   FROM studio_history WHERE content IS NOT NULL) h WHERE seq>10);
+	 WITH ranked AS (
+	   SELECT id,entry_id,until_at,row_number() OVER (PARTITION BY entry_id ORDER BY id DESC) AS seq
+	   FROM studio_history WHERE content IS NOT NULL
+	 ), bounds AS (
+	   INSERT INTO studio_history_bounds(entry_id,available_from)
+	   SELECT entry_id,max(until_at) FROM ranked WHERE seq>10 GROUP BY entry_id
+	   ON CONFLICT(entry_id) DO UPDATE SET available_from=greatest(studio_history_bounds.available_from,excluded.available_from)
+	 ), states AS (
+	   UPDATE studio_history h SET content=NULL,title=NULL FROM ranked r
+	   WHERE h.id=r.id AND r.seq>10 AND (h.status_changed OR h.starred_changed)
+	 )
+	 DELETE FROM studio_history h USING ranked r WHERE h.id=r.id AND r.seq>10
+	   AND NOT h.status_changed AND NOT h.starred_changed;
+	 DELETE FROM studio_history_bounds WHERE available_from<now()-interval '60 days';
 	 DELETE FROM studio_receipts WHERE created<now()-interval '90 days';
 	 DELETE FROM studio_log WHERE created<now()-interval '30 days';
 	 DELETE FROM studio_activity WHERE day<current_date-interval '36 months';
 	 DELETE FROM studio_docs WHERE kind='session' AND data->>'finished'='true' AND changed<now()-interval '90 days';
-	 DELETE FROM studio_docs WHERE kind='snooze' AND (data->>'until')::timestamptz<=now();
-	 DELETE FROM studio_docs d WHERE kind IN ('snooze','progress','collection','pin') AND NOT EXISTS
+	 DELETE FROM studio_docs WHERE kind='snooze' AND (studio_snooze_until(data)<=now() OR studio_snooze_until(data) IS NULL);
+	 DELETE FROM studio_docs d WHERE kind IN ('snooze','progress','collection','pin','duplicate') AND NOT EXISTS
 	   (SELECT FROM entries e WHERE e.user_id=d.user_id AND e.id::text=d.key);
-	 WITH expired AS (DELETE FROM studio_docs d WHERE kind='edition' AND key ~ '^(daily|weekly)-'
+	 DELETE FROM studio_docs d WHERE kind='quiet' AND NOT EXISTS
+	   (SELECT FROM feeds f WHERE f.user_id=d.user_id AND f.id::text=d.key)`)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(-user_id) FROM (
+		SELECT DISTINCT user_id FROM studio_docs WHERE kind='edition' AND key ~ '^(daily|weekly)-'
+		AND changed<now()-interval '30 days' ORDER BY user_id) expired`); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`WITH expired AS (DELETE FROM studio_docs d WHERE kind='edition' AND key ~ '^(daily|weekly)-'
 	   AND changed<now()-interval '30 days' AND NOT EXISTS
 	   (SELECT FROM studio_docs p WHERE p.user_id=d.user_id AND p.kind='keep_edition' AND p.key=d.key)
 	   RETURNING user_id,key)
 	 DELETE FROM studio_issues i USING expired e WHERE i.user_id=e.user_id AND i.key=e.key`)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

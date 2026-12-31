@@ -58,8 +58,11 @@ func IsSchemaUpToDate(db *sql.DB) error {
 		return fmt.Errorf(`the database schema is not up to date: current=v%d expected=v%d`, currentVersion, schemaVersion)
 	}
 	var version int
-	if err := db.QueryRow("SELECT version FROM studio_schema WHERE version=1").Scan(&version); err != nil {
+	if err := db.QueryRow("SELECT coalesce(max(version),0) FROM studio_schema").Scan(&version); err != nil {
 		return fmt.Errorf("reading studio requires -migrate: %w", err)
+	}
+	if version != len(studioMigrations) {
+		return fmt.Errorf("reading studio schema mismatch: current=v%d expected=v%d", version, len(studioMigrations))
 	}
 	return nil
 }

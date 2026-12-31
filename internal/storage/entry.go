@@ -393,7 +393,11 @@ func (s *Storage) ArchiveEntries(status string, interval time.Duration, limit in
 				created_at < now() - $2::interval
 				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id
 					AND d.kind IN ('snooze','collection','pin') AND d.key=entries.id::text
-					AND (d.kind!='snooze' OR (d.data->>'until')::timestamptz>now()))
+					AND (d.kind!='snooze' OR studio_snooze_until(d.data)>now()))
+				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id
+					AND ((d.kind='session' AND d.data->>'finished' IS DISTINCT FROM 'true'
+						AND d.data->'queue' @> jsonb_build_array(jsonb_build_object('id',entries.id)))
+						OR (d.kind='series' AND d.data->'ids' @> to_jsonb(entries.id))))
 			ORDER BY created_at ASC
 			FOR UPDATE SKIP LOCKED
 			LIMIT $3
@@ -577,7 +581,8 @@ func (s *Storage) MarkGloballyVisibleFeedsAsRead(userID int64) error {
 			AND entries.status=$3
 			AND feeds.hide_globally IS FALSE
 			AND categories.hide_globally IS FALSE
-			AND studio_visible(entries.user_id,entries.id,entries.feed_id)
+			AND (NOT EXISTS (SELECT FROM studio_docs WHERE user_id=$2 AND kind IN ('snooze','quiet'))
+				OR studio_visible(entries.user_id,entries.id,entries.feed_id))
 	`
 	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread)
 	if err != nil {
@@ -622,6 +627,14 @@ func (s *Storage) MarkFeedAsRead(userID, feedID int64, before time.Time) error {
 
 // MarkCategoryAsRead updates all category entries to the read status.
 func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time) error {
+	return s.markCategoryAsRead(userID, categoryID, before, false)
+}
+
+func (s *Storage) MarkVisibleCategoryAsRead(userID, categoryID int64, before time.Time) error {
+	return s.markCategoryAsRead(userID, categoryID, before, true)
+}
+
+func (s *Storage) markCategoryAsRead(userID, categoryID int64, before time.Time, visibleOnly bool) error {
 	query := `
 		UPDATE
 			entries
@@ -635,13 +648,18 @@ func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time)
 		AND
 			feeds.user_id=$2
 		AND
+			entries.user_id=$2
+		AND
 			status=$3
 		AND
 			published_at < $4
 		AND
 			feeds.category_id=$5
+		AND
+			(NOT $6::boolean OR NOT EXISTS (SELECT FROM studio_docs WHERE user_id=$2 AND kind IN ('snooze','quiet'))
+				OR studio_visible(entries.user_id,entries.id,entries.feed_id))
 	`
-	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread, before, categoryID)
+	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread, before, categoryID, visibleOnly)
 	if err != nil {
 		return fmt.Errorf(`store: unable to mark category entries as read: %v`, err)
 	}

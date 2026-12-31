@@ -1,8 +1,10 @@
+// SPDX-FileCopyrightText: Copyright The Miniflux Authors. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 package storage
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -27,5 +29,19 @@ func TestStudioIndexBounds(t *testing.T) {
 	_, digest, _, text, _ := studioIndex("", strings.Repeat("è", 5000))
 	if len([]rune(text)) != 4096 || digest != "" {
 		t.Fatal("Preview must use whole characters and short samples must not be matched")
+	}
+}
+
+func BenchmarkStudioIndex(b *testing.B) {
+	content := "<p>" + strings.Repeat("Reading news from the city. ", 20) + "</p><a href='/next'>Continue</a>"
+	for _, size := range []int{1000, 10000, 100000} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				for i := range size {
+					studioIndex("https://example.org/article/"+strconv.Itoa(i), content)
+				}
+			}
+		})
 	}
 }
