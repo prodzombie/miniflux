@@ -45,8 +45,8 @@ class KeyboardHandler {
     }
 
     isEventIgnored(event, key) {
-        return event.target.tagName === "INPUT" ||
-            event.target.tagName === "TEXTAREA" ||
+        return event.target.matches("input, textarea, select, [contenteditable=true]") ||
+            (key === "Enter" && event.target.closest("a, summary, button")) ||
             (this.queue.length < 1 && !this.triggers.has(key));
     }
 

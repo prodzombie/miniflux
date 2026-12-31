@@ -46,67 +46,31 @@
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
     {{ end }}>
 
-    {{ if .user }}
     <a class="skip-to-content-link" href="#main">{{ t "skip_to_content" }}</a>
-    <header class="header">
-        <nav>
-            <div class="logo" data-toggle-button-label="{{ t "menu.title" }}">
-                <a aria-label="{{ t "menu.home_page" }}" href="{{ routePath (printf "/%s" .user.DefaultHomePage) }}">
-                    Mini<span>flux</span>
-                </a>
-                {{ icon "chevron-down"}}
-            </div>
-            <ul id="header-menu">
-                <li {{ if eq .menu "unread" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g u" }}">
-                    <a href="{{ routePath "/unread" }}"
-                        data-page="unread"
-                        {{ if gt .countUnread 0 }}
-                        aria-label="{{ t "menu.unread" }}, {{ plural "page.unread_entry_count" .countUnread .countUnread }}"
-                        {{ end }}
-                    >
-                        {{ icon "entries" }}{{ t "menu.unread" }}
-                        {{ if gt .countUnread 0 }}
-                        <span class="unread-counter-wrapper" aria-hidden="true">(<span class="unread-counter">{{ .countUnread }}</span>)</span>
-                        {{ end }}
-                    </a>
-                </li>
-                <li {{ if eq .menu "starred" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g b" }}">
-                    <a href="{{ routePath "/starred" }}" data-page="starred">{{ icon "star" }}{{ t "menu.starred" }}</a>
-                </li>
-                <li {{ if eq .menu "history" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g h" }}">
-                    <a href="{{ routePath "/history" }}" data-page="history">{{ icon "history" }}{{ t "menu.history" }}</a>
-                </li>
-                <li {{ if eq .menu "feeds" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g f" }}">
-                    <a href="{{ routePath "/feeds" }}" data-page="feeds">{{ icon "feeds" }}{{ t "menu.feeds" }}
-                      {{ if gt .countErrorFeeds 0 }}
-                          <span class="error-feeds-counter-wrapper">(<span class="error-feeds-counter">{{ .countErrorFeeds }}</span>)</span>
-                      {{ end }}
-                    </a>
-                    <a href="{{ routePath "/subscribe" }}" title="{{ t "tooltip.keyboard_shortcuts" "+" }}" aria-label="{{ t "menu.add_feed" }}">
-                        (+)
-                    </a>
-                </li>
-                <li {{ if eq .menu "categories" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g c" }}">
-                    <a href="{{ routePath "/categories" }}" data-page="categories">{{ icon "categories" }}{{ t "menu.categories" }}</a>
-                </li>
-                <li {{ if eq .menu "search" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "/" }}">
-                    <a href="{{ routePath "/search" }}" data-page="search">{{ icon "search" }}{{ t "menu.search" }}</a>
-                </li>
-                <li {{ if eq .menu "settings" }}class="active"{{ end }} title="{{ t "tooltip.keyboard_shortcuts" "g s" }}">
-                    <a href="{{ routePath "/settings" }}" data-page="settings">{{ icon "settings" }}{{ t "menu.settings" }}</a>
-                </li>
-                {{ if not hasAuthProxy }}
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="{{ if .user }}{{ routePath (printf "/%s" .user.DefaultHomePage) }}{{ else }}{{ routePath "/" }}{{ end }}" aria-label="Miniflux · {{ t "menu.home_page" }}">Miniflux</a>
+            {{ if .user }}
+            <details class="actions-menu account">
+                <summary><span>{{ .user.Username }}</span>{{ icon "chevron-down" }}</summary>
+                <ul>
+                    <li><a href="{{ routePath "/history" }}" data-page="history" {{ if eq .menu "history" }}aria-current="page"{{ end }}>{{ icon "history" }}{{ t "menu.history" }}</a></li>
+                    <li><a href="{{ routePath "/categories" }}" data-page="categories" {{ if eq .menu "categories" }}aria-current="page"{{ end }}>{{ icon "categories" }}{{ t "menu.categories" }}</a></li>
+                    <li><a href="{{ routePath "/subscribe" }}">{{ icon "add-feed" }}{{ t "menu.add_feed" }}</a></li>
+                    <li><a href="{{ routePath "/settings" }}" data-page="settings" {{ if eq .menu "settings" }}aria-current="page"{{ end }}>{{ icon "settings" }}{{ t "menu.settings" }}</a></li>
+                    {{ if not hasAuthProxy }}
                     <li>
-                        <form action="{{ routePath "/logout" }}" method="post" class="logout-form">
+                        <form action="{{ routePath "/logout" }}" method="post">
                             <input type="hidden" name="csrf" value="{{ .csrf }}">
-                            <button type="submit" class="logout-button" title="{{ t "tooltip.logged_user" .user.Username }}">{{ icon "logout" }}{{ t "menu.logout" }}</button>
+                            <button type="submit" class="logout-button">{{ icon "logout" }}{{ t "menu.logout" }}</button>
                         </form>
                     </li>
-                {{ end }}
-            </ul>
-        </nav>
+                    {{ end }}
+                </ul>
+            </details>
+            {{ end }}
+        </div>
     </header>
-    {{ end }}
     {{ if .flashSuccessMessage }}
         <div role="alert" class="flash-message alert alert-success">{{ .flashSuccessMessage }}</div>
     {{ end }}
@@ -119,6 +83,22 @@
     <main id="main">
         {{template "content" .}}
     </main>
+    {{ if .user }}
+    <nav class="bottom-bar primary-nav" aria-label="{{ t "menu.title" }}" {{ if .entry }}hidden{{ end }}>
+        <a href="{{ routePath "/unread" }}" data-page="unread" {{ if or (eq .menu "unread") (and (eq .menu "categories") .showOnlyUnreadEntries) }}aria-current="page"{{ end }}>
+            {{ icon "entries" }}<span>{{ t "menu.unread" }}</span>
+        </a>
+        <a href="{{ routePath "/starred" }}" data-page="starred" {{ if eq .menu "starred" }}aria-current="page"{{ end }}>
+            {{ icon "star" }}<span>{{ t "menu.starred" }}</span>
+        </a>
+        <a href="{{ routePath "/feeds" }}" data-page="feeds" {{ if eq .menu "feeds" }}aria-current="page"{{ end }}>
+            {{ icon "feeds" }}<span>{{ t "menu.feeds" }}{{ if gt .countErrorFeeds 0 }} <strong class="feed-errors">{{ .countErrorFeeds }}</strong>{{ end }}</span>
+        </a>
+        <a href="{{ routePath "/search" }}" data-page="search" {{ if eq .menu "search" }}aria-current="page"{{ end }}>
+            {{ icon "search" }}<span>{{ t "menu.search" }}</span>
+        </a>
+    </nav>
+    {{ end }}
     <dialog id="keyboard-shortcuts-modal" closedby="any">
         <form method="dialog">
             <button class="btn-close-modal" aria-label="Close" autofocus>x</button>

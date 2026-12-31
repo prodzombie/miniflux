@@ -41,7 +41,7 @@ func (h *handler) showFeedEntriesPage(w http.ResponseWriter, r *http.Request) {
 			WithSorting("id", user.EntryDirection).
 			WithOffset(offset).
 			WithLimit(user.EntriesPerPage).
-			WithoutContent().
+			WithContentPreview().
 			GetEntriesWithCount()
 	}
 

@@ -1,0 +1,230 @@
+.article-list-header {
+    margin-bottom: 0;
+}
+
+.article-list-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding-block: 0.5rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.article-list-heading h1 {
+    margin: 0;
+}
+
+.article-list-heading h2 {
+    font-size: 1rem;
+}
+
+.article-list-heading .actions-menu > summary,
+.entry-item .actions-menu > summary {
+    font-size: 1.25rem;
+    letter-spacing: 0.08em;
+}
+
+.page-header .unread-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 0.75rem 1.5rem;
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: normal;
+    color: var(--muted);
+}
+
+.unread-hero :is(.unread-counter, .category-unread-counter) {
+    font-size: clamp(3rem, 17vw, 6rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+}
+
+.page-header .unread-categories {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    border-bottom: 1px solid var(--line);
+}
+
+.unread-categories a {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    padding-inline: 0.75rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.unread-categories a:hover,
+.unread-categories a[aria-current="page"] {
+    color: var(--ink);
+}
+
+.unread-categories a[aria-current="page"] {
+    font-weight: 700;
+    text-decoration: underline 2px;
+    text-underline-offset: 0.5em;
+}
+
+.entry-item {
+    padding-block: 0.5rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+
+.entry-item .item-meta {
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+}
+
+.entry-item .item-meta-info {
+    display: flex;
+    flex: 1;
+    list-style: none;
+    align-items: center;
+    min-width: 0;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+}
+
+.item-meta-info-title {
+    min-width: 0;
+}
+
+.item-meta-info-title a {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    color: inherit;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.item-meta-info-title img {
+    flex: none;
+    border-radius: 3px;
+}
+
+.item-meta-info-title span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.entry-item .item-meta-info li + li {
+    flex: 0 1 auto;
+}
+
+.entry-item .item-meta-info li + li::before {
+    content: "·";
+    margin-inline: 0.4rem;
+}
+
+@media (max-width: 32rem) {
+    .entry-item .item-meta-info:has(.item-meta-info-reading-time) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .item-meta-info-reading-time {
+        grid-column: 1 / -1;
+        margin-bottom: 0.5rem;
+    }
+
+    .item-meta-info-reading-time::before {
+        display: none;
+    }
+}
+
+.entry-item .item-meta-icons-star {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+}
+
+.item-meta-icons-star .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.item-meta-icons-star .icon-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.entry-item .item-meta-icons-star[data-value="star"],
+.entry-item .item-meta-icons-star:hover,
+.item-meta-info-title a:hover {
+    color: var(--ink);
+}
+
+.entry-item .item-header {
+    position: relative;
+}
+
+.entry-item .item-title a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.entry-item .item-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+}
+
+.item-title a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+}
+
+.item-status-read .item-title a {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.item-title a:hover {
+    text-decoration: underline;
+}
+
+.item-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    margin-top: 0.375rem;
+}

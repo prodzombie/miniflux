@@ -25,7 +25,7 @@ type EntryQueryBuilder struct {
 	limit           int
 	offset          int
 	fetchEnclosures bool
-	excludeContent  bool
+	contentColumn   string
 }
 
 type entrySortExpression struct {
@@ -40,11 +40,15 @@ func (e *EntryQueryBuilder) WithEnclosures() *EntryQueryBuilder {
 	return e
 }
 
-// WithoutContent excludes the content column from the query results,
-// replacing it with an empty string. This significantly reduces data
-// transfer from PostgreSQL on list pages where content is not displayed.
+// WithContentPreview fetches only the first 4096 characters of each entry for list previews.
+func (e *EntryQueryBuilder) WithContentPreview() *EntryQueryBuilder {
+	e.contentColumn = "LEFT(e.content, 4096)"
+	return e
+}
+
+// WithoutContent replaces the content column with an empty string.
 func (e *EntryQueryBuilder) WithoutContent() *EntryQueryBuilder {
-	e.excludeContent = true
+	e.contentColumn = "'' AS content"
 	return e
 }
 
@@ -327,7 +331,7 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 			e.comments_url,
 			e.author,
 			e.share_code,
-			` + e.contentColumn() + `,
+			` + e.contentColumn + `,
 			e.status,
 			e.starred,
 			e.reading_time,
@@ -537,13 +541,6 @@ func (e *EntryQueryBuilder) GetEntryIDsWithCount() ([]int64, int, error) {
 	return entryIDs, total, nil
 }
 
-func (e *EntryQueryBuilder) contentColumn() string {
-	if e.excludeContent {
-		return "'' AS content"
-	}
-	return "e.content"
-}
-
 func (e *EntryQueryBuilder) buildCondition() string {
 	return strings.Join(e.conditions, " AND ")
 }
@@ -592,15 +589,17 @@ func (e *EntryQueryBuilder) buildSorting(entryIDsOnly bool) (string, error) {
 // NewEntryQueryBuilder returns a new EntryQueryBuilder.
 func (s *Storage) NewEntryQueryBuilder(userID int64) *EntryQueryBuilder {
 	return &EntryQueryBuilder{
-		store:      s,
-		args:       []any{userID},
-		conditions: []string{"e.user_id = $1"},
+		store:         s,
+		contentColumn: "e.content",
+		args:          []any{userID},
+		conditions:    []string{"e.user_id = $1"},
 	}
 }
 
 // NewAnonymousQueryBuilder returns a new EntryQueryBuilder suitable for anonymous users.
 func (s *Storage) NewAnonymousQueryBuilder() *EntryQueryBuilder {
 	return &EntryQueryBuilder{
-		store: s,
+		store:         s,
+		contentColumn: "e.content",
 	}
 }

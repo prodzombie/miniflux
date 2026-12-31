@@ -8,19 +8,16 @@
 {{ end }}
 
 {{ define "content"}}
-<table>
-    <tr>
-        <th>{{ t "page.sessions.table.date" }}</th>
-        <th>{{ t "page.sessions.table.ip" }}</th>
-        <th>{{ t "page.sessions.table.user_agent" }}</th>
-        <th>{{ t "page.sessions.table.actions" }}</th>
-    </tr>
     {{ range .sessions }}
-    <tr {{ if eq .ID $.currentSessionID }}class="row-highlighted"{{ end }}>
-        <td class="column-20" title="{{ isodate .CreatedAt }}">{{ elapsed $.user.Timezone .CreatedAt }}</td>
-        <td class="column-20" title="{{ .IP }}">{{ .IP }}</td>
-        <td title="{{ .UserAgent }}">{{ .UserAgent }}</td>
-        <td class="column-20">
+    <dl class="account-record{{ if eq .ID $.currentSessionID }} current-session{{ end }}">
+        <dt>{{ t "page.sessions.table.date" }}</dt>
+        <dd title="{{ isodate .CreatedAt }}">{{ elapsed $.user.Timezone .CreatedAt }}</dd>
+        <dt>{{ t "page.sessions.table.ip" }}</dt>
+        <dd title="{{ .IP }}">{{ .IP }}</dd>
+        <dt>{{ t "page.sessions.table.user_agent" }}</dt>
+        <dd title="{{ .UserAgent }}">{{ .UserAgent }}</dd>
+        <dt>{{ t "page.sessions.table.actions" }}</dt>
+        <dd>
             {{ if eq .ID $.currentSessionID }}
                 {{ t "page.sessions.table.current_session" }}
             {{ else }}
@@ -32,9 +29,8 @@
                     data-label-loading="{{ t "confirm.loading" }}"
                     data-url="{{ routePath "/sessions/%s/remove" .ID }}">{{ icon "delete" }}{{ t "action.remove" }}</a>
             {{ end }}
-        </td>
-    </tr>
+        </dd>
+    </dl>
     {{ end }}
-</table>
 
 {{ end }}

@@ -22,10 +22,10 @@ func Themes() map[string]string {
 func ThemeColor(theme, colorScheme string) string {
 	switch theme {
 	case "dark_serif", "dark_sans_serif":
-		return "#222"
+		return "#111"
 	case "system_serif", "system_sans_serif":
 		if colorScheme == "dark" {
-			return "#222"
+			return "#111"
 		}
 
 		return "#fff"

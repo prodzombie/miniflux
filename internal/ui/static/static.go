@@ -78,12 +78,12 @@ func GenerateBinaryBundles() error {
 // GenerateStylesheetsBundles creates CSS bundles.
 func GenerateStylesheetsBundles() error {
 	var bundles = map[string][]string{
-		"light_serif":       {"css/light.css", "css/serif.css", "css/common.css"},
-		"light_sans_serif":  {"css/light.css", "css/sans_serif.css", "css/common.css"},
-		"dark_serif":        {"css/dark.css", "css/serif.css", "css/common.css"},
-		"dark_sans_serif":   {"css/dark.css", "css/sans_serif.css", "css/common.css"},
-		"system_serif":      {"css/system.css", "css/serif.css", "css/common.css"},
-		"system_sans_serif": {"css/system.css", "css/sans_serif.css", "css/common.css"},
+		"light_serif":       {"css/light.css", "css/serif.css"},
+		"light_sans_serif":  {"css/light.css", "css/sans_serif.css"},
+		"dark_serif":        {"css/dark.css", "css/serif.css"},
+		"dark_sans_serif":   {"css/dark.css", "css/sans_serif.css"},
+		"system_serif":      {"css/system.css", "css/serif.css"},
+		"system_sans_serif": {"css/system.css", "css/sans_serif.css"},
 	}
 
 	StylesheetBundles = make(map[string]asset, len(bundles))
@@ -94,7 +94,7 @@ func GenerateStylesheetsBundles() error {
 	for bundleName, srcFiles := range bundles {
 		var buffer bytes.Buffer
 
-		for _, srcFile := range srcFiles {
+		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css") {
 			fileData, err := stylesheetFiles.ReadFile(srcFile)
 			if err != nil {
 				return err
@@ -123,6 +123,7 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 		"app": {
 			"js/touch_handler.js",
 			"js/keyboard_handler.js",
+			"js/reading.js",
 			"js/app.js",
 		},
 		"service-worker": {

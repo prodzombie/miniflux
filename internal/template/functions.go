@@ -43,6 +43,7 @@ func (f *funcMap) Map() template.FuncMap {
 		"formatFileSize":   formatFileSize,
 		"dict":             dict,
 		"truncate":         truncate,
+		"entryPreview":     entryPreview,
 		"isEmail":          isEmail,
 		"baseURL":          config.Opts.BaseURL,
 		"apiEnabled":       config.Opts.HasAPI,
@@ -184,6 +185,14 @@ func dict(values ...any) (map[string]any, error) {
 		dict[key] = values[i+1]
 	}
 	return dict, nil
+}
+
+func entryPreview(entry *model.Entry) string {
+	preview := sanitizer.TruncateHTML(entry.Content, 240)
+	if strings.EqualFold(preview, strings.Join(strings.Fields(entry.Title), " ")) {
+		return ""
+	}
+	return preview
 }
 
 func truncate(str string, max int) string {

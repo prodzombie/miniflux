@@ -1,0 +1,20 @@
+{{ define "unread_hero" -}}
+<h1 id="page-header-title" class="unread-hero">
+    {{ if .category }}
+        <span class="sr-only">{{ .category.Title }}</span>
+        <span class="category-unread-counter">{{ .total }}</span>
+    {{ else }}
+        <span class="unread-counter">{{ .countUnread }}</span>
+    {{ end }}
+    {{ t "page.unread.title" }}
+</h1>
+<nav class="unread-categories" aria-label="{{ t "menu.categories" }}">
+    <a href="{{ routePath "/unread" }}" {{ if not .category }}aria-current="page"{{ end }}>{{ t "menu.all" }}</a>
+    {{ range .categories }}
+        {{ $active := and $.category (eq $.category.ID .ID) }}
+        {{ if or $active (not .HideGlobally) }}
+            <a href="{{ routePath "/category/%d/entries" .ID }}" dir="auto" {{ if $active }}aria-current="page"{{ end }}>{{ .Title }}</a>
+        {{ end }}
+    {{ end }}
+</nav>
+{{ end }}

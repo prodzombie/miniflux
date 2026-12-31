@@ -11,40 +11,35 @@
 {{ if eq (len .users) 1 }}
     <p role="alert" class="alert">{{ t "alert.no_user" }}</p>
 {{ else }}
-    <table>
-        <tr>
-            <th class="column-20">{{ t "page.users.username" }}</th>
-            <th>{{ t "page.users.is_admin" }}</th>
-            <th>{{ t "page.users.last_login" }}</th>
-            <th>{{ t "page.users.actions" }}</th>
-        </tr>
-        {{ range .users }}
-            {{ if ne .ID $.user.ID }}
-            <tr>
-                <td>{{ .Username }}</td>
-                <td>{{ if eq .IsAdmin true }}{{ t "page.users.admin.yes" }}{{ else }}{{ t "page.users.admin.no" }}{{ end }}</td>
-                <td>
-                    {{ if .LastLoginAt }}
-                        <time datetime="{{ isodate .LastLoginAt }}" title="{{ isodate .LastLoginAt }}">{{ elapsed $.user.Timezone .LastLoginAt }}</time>
-                    {{ else }}
-                        {{ t "page.users.never_logged" }}
-                    {{ end }}
-                </td>
-                <td>
-                    <a href="{{ routePath "/users/%d/edit" .ID }}">{{ t "action.edit" }}</a>,
-                    <a href="#"
-                        data-confirm="true"
-                        data-label-question="{{ t "confirm.question" }}"
-                        data-label-yes="{{ t "confirm.yes" }}"
-                        data-label-no="{{ t "confirm.no" }}"
-                        data-label-loading="{{ t "confirm.loading" }}"
-                        data-url="{{ routePath "/users/%d/remove" .ID }}">{{ t "action.remove" }}</a>
-                </td>
-            </tr>
-            {{ end }}
+    {{ range .users }}
+        {{ if ne .ID $.user.ID }}
+        <dl class="account-record">
+            <dt>{{ t "page.users.username" }}</dt>
+            <dd>{{ .Username }}</dd>
+            <dt>{{ t "page.users.is_admin" }}</dt>
+            <dd>{{ if eq .IsAdmin true }}{{ t "page.users.admin.yes" }}{{ else }}{{ t "page.users.admin.no" }}{{ end }}</dd>
+            <dt>{{ t "page.users.last_login" }}</dt>
+            <dd>
+                {{ if .LastLoginAt }}
+                    <time datetime="{{ isodate .LastLoginAt }}" title="{{ isodate .LastLoginAt }}">{{ elapsed $.user.Timezone .LastLoginAt }}</time>
+                {{ else }}
+                    {{ t "page.users.never_logged" }}
+                {{ end }}
+            </dd>
+            <dt>{{ t "page.users.actions" }}</dt>
+            <dd>
+                <a href="{{ routePath "/users/%d/edit" .ID }}">{{ t "action.edit" }}</a>
+                <a href="#"
+                    data-confirm="true"
+                    data-label-question="{{ t "confirm.question" }}"
+                    data-label-yes="{{ t "confirm.yes" }}"
+                    data-label-no="{{ t "confirm.no" }}"
+                    data-label-loading="{{ t "confirm.loading" }}"
+                    data-url="{{ routePath "/users/%d/remove" .ID }}">{{ t "action.remove" }}</a>
+            </dd>
+        </dl>
         {{ end }}
-    </table>
-    <br>
+    {{ end }}
 {{ end }}
 
 <p>

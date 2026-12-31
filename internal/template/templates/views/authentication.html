@@ -9,7 +9,7 @@
 
 {{ define "content"}}
 {{ if not disableLocalAuth }}
-<form method="post" autocomplete="off" action="{{ routePath "/authentication" }}">
+<form class="management-form" method="post" autocomplete="off" action="{{ routePath "/authentication" }}">
     <input type="hidden" name="csrf" value="{{ .csrf }}">
 
     {{ if .errorMessage }}
@@ -43,7 +43,7 @@
 <fieldset>
     <legend>{{ t "form.prefs.fieldset.google_authentication" }}</legend>
     {{ if .user.GoogleID }}
-    <form method="post" action="{{ routePath "/oauth2/%s/unlink" "google" }}">
+    <form class="management-form" method="post" action="{{ routePath "/oauth2/%s/unlink" "google" }}">
         <input type="hidden" name="csrf" value="{{ .csrf }}">
         <button type="submit" class="button button-danger" data-label-loading="{{ t "form.submit.saving" }}">{{ t "page.settings.unlink_google_account" }}</button>
     </form>
@@ -57,7 +57,7 @@
 <fieldset>
     <legend>{{ t "form.prefs.fieldset.oidc_authentication" oidcProviderName }}</legend>
     {{ if .user.OpenIDConnectID }}
-    <form method="post" action="{{ routePath "/oauth2/%s/unlink" "oidc" }}">
+    <form class="management-form" method="post" action="{{ routePath "/oauth2/%s/unlink" "oidc" }}">
         <input type="hidden" name="csrf" value="{{ .csrf }}">
         <button type="submit" class="button button-danger" data-label-loading="{{ t "form.submit.saving" }}">{{ t "page.settings.unlink_oidc_account" oidcProviderName }}</button>
     </form>
@@ -79,37 +79,31 @@
         </div>
     </template>
 
-    {{ if .webAuthnCerts}}
-    <table>
-        <tr>
-            <th>{{ t "page.settings.webauthn.passkey_name" }}</th>
-            <th>{{ t "page.settings.webauthn.added_on" }}</th>
-            <th>{{ t "page.settings.webauthn.last_seen_on" }}</th>
-            <th>{{ t "page.settings.webauthn.actions" }}</th>
-        </tr>
-        {{ range .webAuthnCerts }}
-        <tr>
-            <td>
-                {{ .Name }}
-                {{ if .CloneWarning }}
-                <div role="alert" class="alert alert-error passkey-warning"><small>{{ t "page.settings.webauthn.clone_warning" }}</small></div>
-                {{ end }}
-            </td>
-            <td>{{ elapsed $.user.Timezone .AddedOn }}</td>
-            <td>{{ elapsed $.user.Timezone .LastSeenOn }}</td>
-            <td>
-                <a href="#"
-                    data-confirm="true"
-                    data-label-question="{{ t "confirm.question" }}"
-                    data-label-yes="{{ t "confirm.yes" }}"
-                    data-label-no="{{ t "confirm.no" }}"
-                    data-label-loading="{{ t "confirm.loading" }}"
-                    data-url="{{ routePath "/webauthn/%s/delete" .HandleEncoded }}">{{ icon "delete" }}{{ t "action.remove" }}</a>
-                <a href="{{ routePath "/webauthn/%s/rename" .HandleEncoded }}">{{ icon "edit" }} {{ t "action.edit" }}</a>
-            </td>
-        </tr>
-        {{ end }}
-    </table>
+    {{ range .webAuthnCerts }}
+    <dl class="account-record">
+        <dt>{{ t "page.settings.webauthn.passkey_name" }}</dt>
+        <dd>
+            {{ .Name }}
+            {{ if .CloneWarning }}
+            <div role="alert" class="alert alert-error passkey-warning"><small>{{ t "page.settings.webauthn.clone_warning" }}</small></div>
+            {{ end }}
+        </dd>
+        <dt>{{ t "page.settings.webauthn.added_on" }}</dt>
+        <dd>{{ elapsed $.user.Timezone .AddedOn }}</dd>
+        <dt>{{ t "page.settings.webauthn.last_seen_on" }}</dt>
+        <dd>{{ elapsed $.user.Timezone .LastSeenOn }}</dd>
+        <dt>{{ t "page.settings.webauthn.actions" }}</dt>
+        <dd>
+            <a href="#"
+                data-confirm="true"
+                data-label-question="{{ t "confirm.question" }}"
+                data-label-yes="{{ t "confirm.yes" }}"
+                data-label-no="{{ t "confirm.no" }}"
+                data-label-loading="{{ t "confirm.loading" }}"
+                data-url="{{ routePath "/webauthn/%s/delete" .HandleEncoded }}">{{ icon "delete" }}{{ t "action.remove" }}</a>
+            <a href="{{ routePath "/webauthn/%s/rename" .HandleEncoded }}">{{ icon "edit" }} {{ t "action.edit" }}</a>
+        </dd>
+    </dl>
     {{ end }}
 
     <div class="buttons">

@@ -53,14 +53,7 @@ function openNewTab(url) {
  * @param {boolean} evenIfOnScreen
  */
 function scrollPageTo(element, evenIfOnScreen) {
-    const windowScrollPosition = window.scrollY;
-    const windowHeight = document.documentElement.clientHeight;
-    const viewportPosition = windowScrollPosition + windowHeight;
-    const itemBottomPosition = element.offsetTop + element.offsetHeight;
-
-    if (evenIfOnScreen || viewportPosition - itemBottomPosition < 0 || viewportPosition - element.offsetTop > windowHeight) {
-        window.scrollTo(0, element.offsetTop - 10);
-    }
+    element.scrollIntoView({ block: evenIfOnScreen ? "start" : "nearest" });
 }
 
 /**
@@ -230,7 +223,9 @@ function setButtonToSavedState(buttonElement) {
 function setStarredButtonState(buttonElement, newState) {
     buttonElement.dataset.value = newState;
     const iconType = newState === "star" ? "unstar" : "star";
-    setIconAndLabelElement(buttonElement, iconType, buttonElement.dataset[newState === "star" ? "labelUnstar" : "labelStar"]);
+    const label = buttonElement.dataset[newState === "star" ? "labelUnstar" : "labelStar"];
+    buttonElement.title = label;
+    setIconAndLabelElement(buttonElement, iconType, label);
 }
 
 /**
@@ -296,6 +291,7 @@ function goToPage(page, reloadOnFail = false) {
     const element = document.querySelector(`:is(a, button)[data-page=${page}]`);
 
     if (element) {
+        rememberReadingOrigin(element);
         document.location.href = element.href;
     } else if (reloadOnFail) {
         reloadPageAtTop();
@@ -474,86 +470,39 @@ async function handleEntryShareAction() {
     }
 }
 
-/**
- * Toggle the ARIA attributes on the main menu based on the viewport width.
- */
-function toggleAriaAttributesOnMainMenu() {
-    const logoElement = document.querySelector(".logo");
-    const homePageLinkElement = document.querySelector(".logo > a");
-
-    if (!logoElement || !homePageLinkElement) return;
-
-    const isMobile = document.documentElement.clientWidth < 650;
-
-    if (isMobile) {
-        const navMenuElement = document.getElementById("header-menu");
-        const isExpanded = navMenuElement?.classList.contains("js-menu-show") ?? false;
-        const toggleButtonLabel = logoElement.getAttribute("data-toggle-button-label");
-
-        // Set mobile menu button attributes
-        Object.assign(logoElement, {
-            role: "button",
-            tabIndex: 0,
-            ariaLabel: toggleButtonLabel,
-            ariaExpanded: isExpanded.toString()
+function initializeMenus() {
+    function closeOutside(event) {
+        document.querySelectorAll(".actions-menu[open]").forEach((menu) => {
+            if (!menu.contains(event.target)) menu.open = false;
         });
-        homePageLinkElement.tabIndex = -1;
-    } else {
-        // Remove mobile menu button attributes
-        ["role", "tabindex", "aria-expanded", "aria-label"].forEach(attr => {
-            logoElement.removeAttribute(attr);
-        });
-        homePageLinkElement.removeAttribute("tabindex");
-    }
-}
-
-/**
- * Toggle the main menu dropdown.
- *
- * @param {Event} event - The event object.
- */
-function toggleMainMenuDropdown(event) {
-    // Only handle Enter, Space, or click events
-    if (event.type === "keydown" && !["Enter", " "].includes(event.key)) {
-        return;
     }
 
-    // Prevent default only if element has role attribute (mobile menu button)
-    if (event.currentTarget.getAttribute("role")) {
-        event.preventDefault();
-    }
-
-    const navigationMenu = document.querySelector(".header nav ul");
-    const menuToggleButton = document.querySelector(".logo");
-
-    if (!navigationMenu || !menuToggleButton) {
-        return;
-    }
-
-    const isShowing = navigationMenu.classList.toggle("js-menu-show");
-    menuToggleButton.setAttribute("aria-expanded", isShowing.toString());
-}
-
-/**
- * Initialize the main menu handlers.
- */
-function initializeMainMenuHandlers() {
-    toggleAriaAttributesOnMainMenu();
-    window.addEventListener("resize", toggleAriaAttributesOnMainMenu, { passive: true });
-
-    const logoElement = document.querySelector(".logo");
-    if (logoElement) {
-        logoElement.addEventListener("click", toggleMainMenuDropdown);
-        logoElement.addEventListener("keydown", toggleMainMenuDropdown);
-    }
-
-    onClick(".header nav li", (event) => {
-        const linkElement = event.target.closest("a") || event.target.querySelector("a");
-        if (linkElement && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
-            event.preventDefault();
-            window.location.href = linkElement.getAttribute("href");
+    document.addEventListener("click", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        const menu = document.querySelector(".actions-menu[open]");
+        if (menu) {
+            menu.open = false;
+            menu.querySelector("summary").focus();
         }
+    });
+    document.addEventListener("toggle", (event) => {
+        const menu = event.target;
+        if (!menu.matches(".actions-menu[open]") || menu.closest(".bottom-bar")) return;
+        const bounds = menu.getBoundingClientRect();
+        const bottom = document.querySelector(".bottom-bar:not([hidden])")?.getBoundingClientRect().top || window.innerHeight;
+        const available = bottom - bounds.bottom;
+        menu.classList.toggle("above", available < menu.querySelector("ul").offsetHeight && bounds.top > available);
     }, true);
+
+    document.querySelectorAll(".settings-subnav a, .feed-subnav a").forEach((link) => {
+        if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+    });
+    document.querySelectorAll(".settings-subnav, .feed-subnav, .unread-categories").forEach((nav) => {
+        const active = nav.querySelector("[aria-current=page]");
+        if (active) nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - active.offsetWidth) / 2;
+    });
 }
 
 /**
@@ -562,6 +511,11 @@ function initializeMainMenuHandlers() {
  * @returns {void}
  */
 function initializeFormHandlers() {
+    document.addEventListener("invalid", (event) => {
+        for (let group = event.target.closest("details"); group; group = group.parentElement.closest("details")) {
+            group.open = true;
+        }
+    }, true);
     document.querySelectorAll("form").forEach((element) => {
         element.onsubmit = () => {
             const buttons = element.querySelectorAll("button[type=submit]");
@@ -586,17 +540,14 @@ function showKeyboardShortcutsAction() {
  * Mark all visible entries on the current page as read.
  */
 function markPageAsReadAction() {
-    const items = getVisibleEntries();
+    const items = getVisibleEntries().filter(item => item.matches(".entry-item.item-status-unread"));
     if (items.length === 0) return;
 
     const entryIDs = items.map((element) => parseInt(element.dataset.id, 10));
 
-    // Batch DOM writes after all reads
-    items.forEach((element) => element.classList.add("item-status-read"));
-
     updateEntriesStatus(entryIDs, "read", () => {
         const element = document.querySelector(":is(a, button)[data-action=markPageAsRead]");
-        const showOnlyUnread = element?.dataset.showOnlyUnread || false;
+        const showOnlyUnread = element?.dataset.showOnlyUnread === "1";
 
         if (showOnlyUnread) {
             reloadPageAtTop();
@@ -619,7 +570,7 @@ function handleEntryStatus(navigationDirection, element, setToRead) {
     const currentEntry = findEntry(element);
 
     if (currentEntry) {
-        if (!setToRead || currentEntry.querySelector(":is(a, button)[data-toggle-status]").dataset.value === "unread") {
+        if (!setToRead || currentEntry.querySelector("[data-toggle-status]")?.dataset.value === "unread") {
             toggleEntryStatus(currentEntry, isEntryView());
         }
         if (isListView() && currentEntry.classList.contains('current-item')) {
@@ -644,14 +595,16 @@ function handleEntryStatus(navigationDirection, element, setToRead) {
 function toggleEntryStatus(element, toasting) {
     const entryID = parseInt(element.dataset.id, 10);
     const buttonElement = element.querySelector(":is(a, button)[data-toggle-status]");
-    if (!buttonElement) return;
+    if (!buttonElement || buttonElement.disabled) return;
 
     const currentStatus = buttonElement.dataset.value;
     const newStatus = currentStatus === "read" ? "unread" : "read";
 
-    setButtonToLoadingState(buttonElement);
+    const children = setButtonToLoadingState(buttonElement);
+    buttonElement.disabled = true;
 
     updateEntriesStatus([entryID], newStatus, () => {
+        buttonElement.disabled = false;
         setReadStatusButtonState(buttonElement, newStatus);
 
         if (toasting) {
@@ -663,6 +616,9 @@ function toggleEntryStatus(element, toasting) {
         if (isListView() && getVisibleEntries().length === 0) {
             window.location.reload();
         }
+    }, () => {
+        buttonElement.disabled = false;
+        restoreButtonState(buttonElement, children);
     });
 }
 
@@ -699,15 +655,19 @@ function handleRefreshAllFeedsAction() {
  * @param {Array<number>} entryIDs - The IDs of the entries to update.
  * @param {string} status - The new status to set for the entries (e.g., "read", "unread").
  */
-function updateEntriesStatus(entryIDs, status, callback) {
+function updateEntriesStatus(entryIDs, status, callback, onFailure) {
     const url = document.body.dataset.entriesStatusUrl;
-    sendPOSTRequest(url, { entry_ids: entryIDs, status: status }).then((resp) => {
-        resp.json().then(count => {
-            if (callback) {
-                callback(resp);
-            }
-            updateUnreadCounterValue(status === "read" ? -count : count);
-        });
+    sendPOSTRequest(url, { entry_ids: entryIDs, status }).then((response) => {
+        if (!response.ok) throw new Error(response.statusText);
+        return response.json();
+    }).then((count) => {
+        const direction = status === "read" ? -1 : 1;
+        updateUnreadCounterValue(direction * count, direction * entryIDs.length);
+        if (callback) callback();
+    }).catch((error) => {
+        if (onFailure) onFailure();
+        else window.location.reload();
+        showToastNotification("", error.message);
     });
 }
 
@@ -743,20 +703,23 @@ function handleStarAction(element) {
     if (!currentEntry) return;
 
     const buttonElement = currentEntry.querySelector(":is(a, button)[data-toggle-starred]");
-    if (!buttonElement) return;
+    if (!buttonElement || buttonElement.disabled) return;
 
-    setButtonToLoadingState(buttonElement);
-
-    sendPOSTRequest(buttonElement.dataset.starUrl).then(() => {
+    const children = setButtonToLoadingState(buttonElement);
+    buttonElement.disabled = true;
+    sendPOSTRequest(buttonElement.dataset.starUrl).then((response) => {
+        if (!response.ok || response.redirected) throw new Error(response.statusText);
         const currentState = buttonElement.dataset.value;
         const isStarred = currentState === "star";
-        const newStarStatus = isStarred ? "unstar" : "star";
-
-        setStarredButtonState(buttonElement, newStarStatus);
-
+        setStarredButtonState(buttonElement, isStarred ? "unstar" : "star");
         if (isEntryView()) {
             showToastNotification(currentState, buttonElement.dataset[isStarred ? "toastUnstar" : "toastStar"]);
         }
+    }).catch((error) => {
+        restoreButtonState(buttonElement, children);
+        showToastNotification("", error.message);
+    }).finally(() => {
+        buttonElement.disabled = false;
     });
 }
 
@@ -889,7 +852,8 @@ function openCommentLinkAction(openLinkInCurrentTab) {
 function openSelectedItemAction() {
     const currentItemLink = document.querySelector(".current-item .item-title a");
     if (currentItemLink) {
-        window.location.href = currentItemLink.getAttribute("href");
+        rememberReadingOrigin(currentItemLink);
+        window.location.href = currentItemLink.href;
     }
 }
 
@@ -920,17 +884,13 @@ function scrollToCurrentItemAction() {
  *
  * @param {number} delta - The amount to change the counter by.
  */
-function updateUnreadCounterValue(delta) {
-    document.querySelectorAll("span.unread-counter").forEach((element) => {
-        const oldValue = parseInt(element.textContent, 10);
-        element.textContent = oldValue + delta;
+function updateUnreadCounterValue(delta, categoryDelta) {
+    document.querySelectorAll(".unread-counter, .category-unread-counter").forEach((counter) => {
+        const change = counter.classList.contains("category-unread-counter") ? categoryDelta : delta;
+        const value = Math.max(0, Number(counter.textContent) + change);
+        counter.textContent = value;
+        document.title = document.title.replace(/\(\d+\)(?=[^()]*$)/, "(" + value + ")");
     });
-
-    if (window.location.href.endsWith('/unread')) {
-        const oldValue = parseInt(document.title.split('(')[1], 10);
-        const newValue = oldValue + delta;
-        document.title = document.title.replace(/\(\d+\)/, `(${newValue})`);
-    }
 }
 
 /**
@@ -949,7 +909,7 @@ function handleConfirmationMessage(linkElement, callback) {
         linkElement = linkElement.parentNode;
     }
 
-    linkElement.style.display = "none";
+    linkElement.hidden = true;
 
     const containerElement = linkElement.parentNode;
     const questionElement = document.createElement("span");
@@ -984,7 +944,8 @@ function handleConfirmationMessage(linkElement, callback) {
 
             callback(noActionUrl, linkElement.dataset.redirectUrl);
         } else {
-            linkElement.style.display = "inline";
+            linkElement.hidden = false;
+            linkElement.focus();
             questionElement.remove();
         }
     };
@@ -996,6 +957,7 @@ function handleConfirmationMessage(linkElement, callback) {
     questionElement.appendChild(noElement);
 
     containerElement.appendChild(questionElement);
+    noElement.focus();
 }
 
 /**
@@ -1198,7 +1160,7 @@ function initializeWebAuthn() {
  * Initialize keyboard shortcuts for navigation and actions.
  */
 function initializeKeyboardShortcuts() {
-    if (document.querySelector("body[data-disable-keyboard-shortcuts=true]")) return;
+    if (document.body.dataset.markAsReadOnView === undefined || document.body.dataset.disableKeyboardShortcuts) return;
 
     const keyboardHandler = new KeyboardHandler();
 
@@ -1280,11 +1242,11 @@ function initializeClickHandlers() {
     onClick(":is(a, button)[data-share-status]", handleEntryShareAction);
 
     // Page actions with confirmation
-    onClick(":is(a, button)[data-action=markPageAsRead]", (event) => handleConfirmationMessage(event.target, markPageAsReadAction));
+    onClick(":is(a, button)[data-action=markPageAsRead]", (event) => handleConfirmationMessage(event.currentTarget, markPageAsReadAction));
 
     // Generic confirmation handler
     onClick(":is(a, button)[data-confirm]", (event) => {
-        handleConfirmationMessage(event.target, (url, redirectURL) => {
+        handleConfirmationMessage(event.currentTarget, (url, redirectURL) => {
             sendPOSTRequest(url).then((response) => {
                 if (redirectURL) {
                     window.location.href = redirectURL;
@@ -1309,7 +1271,7 @@ function initializeClickHandlers() {
 }
 
 // Initialize application handlers
-initializeMainMenuHandlers();
+initializeMenus();
 initializeFormHandlers();
 initializeMediaPlayerHandlers();
 initializeWebAuthn();

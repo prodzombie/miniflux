@@ -10,7 +10,7 @@
     <nav aria-label="{{ t "page.categories.title" }} {{ t "menu.title" }}">
         <ul>
             <li>
-                <a href="{{ routePath "/category/create" }}">{{ icon "add-category" }}{{ t "menu.create_category" }}</a>
+                <a class="category-create-link" href="{{ routePath "/category/create" }}">{{ icon "add-category" }}{{ t "menu.create_category" }}</a>
             </li>
         </ul>
     </nav>
@@ -43,7 +43,9 @@
                         {{ if eq (deRef .FeedCount) 0 }}{{ t "page.categories.no_feed" }}{{ else }}{{ plural "page.categories.feed_count" (deRef .FeedCount) (deRef .FeedCount) }}{{ end }}
                     </li>
                 </ul>
-                <ul class="item-meta-icons">
+                <details class="actions-menu">
+                    <summary aria-label="{{ t "menu.more" }}"><span class="sr-only">{{ t "menu.more" }}</span><span aria-hidden="true">⋯</span></summary>
+                    <ul>
                     <li class="item-meta-icons-entries">
                         <a href="{{ routePath "/category/%d/entries" .ID }}">{{ icon "entries" }}<span class="icon-label">{{ t "page.categories.entries" }}</span></a>
                     </li>
@@ -77,7 +79,8 @@
                             data-url="{{ routePath "/category/%d/mark-all-as-read" .ID }}">{{ icon "read" }}<span class="icon-label">{{ t "menu.mark_all_as_read" }}</span></button>
                       </li>
                     {{ end }}
-                </ul>
+                    </ul>
+                </details>
             </div>
         </article>
         {{ end }}

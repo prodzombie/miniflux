@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"miniflux.app/v2/internal/locale"
+	"miniflux.app/v2/internal/model"
 )
 
 func TestDict(t *testing.T) {
@@ -42,6 +43,22 @@ func TestDictWithInvalidMap(t *testing.T) {
 	_, err := dict(1, 2)
 	if err == nil {
 		t.Fatal(`An error should be returned if the dict keys are not string`)
+	}
+}
+
+func TestEntryPreview(t *testing.T) {
+	for _, test := range []struct {
+		title, content, want string
+	}{
+		{"Headline", "<p>  </p><img src='image.png'>", ""},
+		{"The headline", "<h1>The  <b>Headline</b></h1>", ""},
+		{"Headline", "<p>See <b>more</b> &amp; &lt;details&gt;</p>", "See more & <details>"},
+		{"Headline", strings.Repeat("日", 241), strings.Repeat("日", 240) + "…"},
+	} {
+		entry := &model.Entry{Title: test.title, Content: test.content}
+		if got := entryPreview(entry); got != test.want {
+			t.Errorf("entryPreview(%q, %q) = %q, want %q", test.title, test.content, got, test.want)
+		}
 	}
 }
 

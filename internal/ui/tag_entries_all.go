@@ -32,7 +32,7 @@ func (h *handler) showTagEntriesAllPage(w http.ResponseWriter, r *http.Request) 
 		WithSorting("status", "asc").
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
-		WithoutContent().
+		WithContentPreview().
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		GetEntriesWithCount()
