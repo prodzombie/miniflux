@@ -26,7 +26,7 @@ func (h *handler) sharedEntries(w http.ResponseWriter, r *http.Request) {
 		WithSorting("id", user.EntryDirection).
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
-		WithoutContent().
+		WithContentPreview().
 		GetEntriesWithCount()
 	if err != nil {
 		response.HTMLServerError(w, r, err)

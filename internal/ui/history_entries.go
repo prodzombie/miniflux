@@ -25,7 +25,7 @@ func (h *handler) showHistoryPage(w http.ResponseWriter, r *http.Request) {
 		WithStatuses(model.EntryStatusRead).
 		WithSorting("changed_at", "DESC").
 		WithSorting("published_at", "DESC").
-		WithoutContent().
+		WithContentPreview().
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		GetEntriesWithCount()

@@ -36,7 +36,7 @@ func (h *handler) showFeedEntriesAllPage(w http.ResponseWriter, r *http.Request)
 		WithFeedID(feed.ID).
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
-		WithoutContent().
+		WithContentPreview().
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		GetEntriesWithCount()

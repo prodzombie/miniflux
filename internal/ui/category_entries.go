@@ -39,7 +39,7 @@ func (h *handler) showCategoryEntriesPage(w http.ResponseWriter, r *http.Request
 			WithSorting(user.EntryOrder, user.EntryDirection).
 			WithSorting("id", user.EntryDirection).
 			WithStatuses(model.EntryStatusUnread).
-			WithoutContent().
+			WithContentPreview().
 			WithOffset(offset).
 			WithLimit(user.EntriesPerPage).
 			GetEntriesWithCount()

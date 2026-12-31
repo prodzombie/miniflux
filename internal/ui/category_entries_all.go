@@ -36,7 +36,7 @@ func (h *handler) showCategoryEntriesAllPage(w http.ResponseWriter, r *http.Requ
 		WithCategoryID(category.ID).
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
-		WithoutContent().
+		WithContentPreview().
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		GetEntriesWithCount()

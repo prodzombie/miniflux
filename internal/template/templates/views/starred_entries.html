@@ -40,6 +40,7 @@
                     </a>
                 </span>
             </header>
+            {{ with entryPreview . }}<p class="item-preview" dir="auto">{{ . }}</p>{{ end }}
             {{ template "item_meta" dict "user" $.user "entry" . "hasSaveEntry" $.hasSaveEntry }}
         </article>
         {{ end }}

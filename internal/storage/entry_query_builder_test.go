@@ -10,6 +10,21 @@ import (
 	"miniflux.app/v2/internal/model"
 )
 
+func TestEntryQueryContentSelection(t *testing.T) {
+	store := new(Storage)
+	for _, builder := range []*EntryQueryBuilder{store.NewEntryQueryBuilder(1), store.NewAnonymousQueryBuilder()} {
+		if got := builder.contentColumn; got != "e.content" {
+			t.Fatalf("Default content column: %q", got)
+		}
+		if got := builder.WithContentPreview().contentColumn; got != "LEFT(e.content, 4096)" {
+			t.Fatalf("Preview content column: %q", got)
+		}
+		if got := builder.WithoutContent().contentColumn; got != "'' AS content" {
+			t.Fatalf("Excluded content column: %q", got)
+		}
+	}
+}
+
 func TestEntryQuerySortingColumns(t *testing.T) {
 	for _, test := range []struct {
 		column          string

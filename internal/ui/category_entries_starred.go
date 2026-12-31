@@ -37,7 +37,7 @@ func (h *handler) showCategoryEntriesStarredPage(w http.ResponseWriter, r *http.
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
 		WithStarred(true).
-		WithoutContent().
+		WithContentPreview().
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		GetEntriesWithCount()
