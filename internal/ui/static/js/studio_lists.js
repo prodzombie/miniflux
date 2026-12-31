@@ -323,9 +323,9 @@
         }));
     });
 
-    function tomorrowMorning(now) {
+    function localTarget(now, days = 1, hour = 8) {
         const date = localClock(now).date;
-        const target = Date.parse(date) + day + 8 * 3600000;
+        const target = Date.parse(date) + days * day + hour * 3600000;
         // Correct for the offset at the destination, including overnight DST transitions.
         let result = target;
         for (let i = 0; i < 2; i++) {
@@ -345,6 +345,7 @@
             if (!(time > Date.now())) return S.toast(t('Choose a future time.', 'Scegli un orario futuro.'));
             await S.put('snooze', id, {until:new Date(time).toISOString()});
             S.close();
+            if (location.pathname === S.base + '/unread') location.reload();
             S.toast(t('Snoozed until ', 'Rimandato fino a ') + stamp(time));
         }
         const choices = [
@@ -352,7 +353,9 @@
             [t('Tomorrow at 08:00', 'Domani alle 08:00'), 0], [t('1 week', '1 settimana'), 7 * day],
         ];
         S.show(snooze, el('h3', {}, e.title),
-            row(...choices.map(([name, ms]) => S.button(name, () => postpone(ms ? Date.now() + ms : tomorrowMorning(Date.now()))))),
+            row(...choices.map(([name, ms]) => S.button(name, () => postpone(ms ? Date.now() + ms : localTarget(Date.now())))),
+                clock.time < '20:00' && S.button(t('Tonight', 'Stasera'), () => postpone(localTarget(Date.now(),0,20))),
+                S.button(t('Weekend', 'Fine settimana'), () => postpone(localTarget(Date.now(),(6-clock.weekday+7)%7 || 7,9)))) ,
             row(label(t('Until', 'Fino a') + ' · ' + S.timezone, custom), S.button(save, () => {
                 if (!custom.value) return S.toast(t('Invalid time.', 'Orario non valido.'));
                 const target = Date.parse(custom.value + 'Z');
@@ -613,7 +616,10 @@
             if (feed.checked) info.push(t('Checked','Verificato') + ' ' + stamp(new Date(feed.checked)));
             const periods = [30,90].map(days => {
                 const {seconds, completed} = S.feedActivity(activity.get(feed.id) || [], today, days);
-                return days + t(' days',' giorni') + ' · ' + duration(seconds) + ' · ' + completed + t(' finished',' completati');
+                const recent = entries.filter(e => Date.parse(e.created) >= Date.now()-days*day);
+                const opened = new Set((activity.get(feed.id) || []).filter(e => Date.parse(e.day) >= Date.parse(today)-(days-1)*day).map(e => e.entry_id));
+                return days + t(' days',' giorni') + ' · ' + recent.length + t(' received',' ricevuti') +
+                    ' · ' + opened.size + t(' opened',' aperti') + ' · ★ ' + recent.filter(e => e.starred).length + ' · ' + duration(seconds) + ' · ' + completed + t(' finished',' completati');
             });
             return {feed, info, periods, severity:feed.errors ? 3 : feed.disabled ? 2 : stale ? 1 : 0};
         });

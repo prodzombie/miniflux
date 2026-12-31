@@ -317,10 +317,18 @@ function articleDiff(before, after) {
     return svg;
   }
 
-  function rabbit(center, trail = []) {
+  async function rabbit(center, trail = []) {
     const visit = entry => rabbit(entry, [...trail, center]);
     const links = rabbitLinks(center, articles());
+    for (const id of await S.api("related?id=" + center.id)) {
+      const entry = byID(id);
+      if (!entry || entry.hidden) continue;
+      const link = links.find(x => x.entry.id === id);
+      if (link) link.reasons.push("related");
+      else links.push({entry, reasons: ["related"]});
+    }
     const descriptions = {
+      related: t("Related text", "Testo correlato"),
       out: t("Links to", "Collega a"),
       in: t("Backlink", "Link in entrata"),
       tag: t("Shared tags", "Tag comuni"),
@@ -336,8 +344,8 @@ function articleDiff(before, after) {
       const shown = links.filter(link => !filter.value || link.reasons.includes(filter.value));
       results.replaceChildren();
       if (shown.length) results.append(graph(center, shown, visit),
-        muted(t("Solid lines show links. Dashed lines show shared authors or tags.",
-          "Le linee continue indicano link. Le linee tratteggiate indicano autori o tag comuni.")));
+        muted(t("Solid lines show links. Dashed lines show related text, authors or tags.",
+          "Le linee continue indicano link. Le linee tratteggiate indicano testi, autori o tag affini.")));
       results.append(list(shown, ({entry, reasons}, index) => {
         const tags = entry.tags?.filter(tag => center.tags?.some(other => normalize(tag) === normalize(other)));
         const details = reasons.map(reason => {
@@ -355,6 +363,7 @@ function articleDiff(before, after) {
   }
 
   function installment(title) {
+    title = title.replace(/((?:part(?:e)?|chapter|capitolo)\s+(?:\d+|[ivxlcdm]+))\s*[:–—].+$/i, "$1");
     const match = title.match(/^(.*?)\s*(?:(?:part(?:e)?|ep(?:isod[ei])?|chapter|cap(?:itolo)?|puntata)\.?\s*|#\s*|[\[(]\s*)(\d+|[ivxlcdm]+)(?:\s+of\s+\d+|\s+di\s+\d+|\/\d+)?[\])]?\s*$/i);
     if (!match) return null;
     const name = match[1].replace(/[\s:–—-]+$/, "");

@@ -57,12 +57,21 @@ func (s *Storage) studioRead(ctx context.Context, uid int64, action string, quer
 	switch action {
 	case "entries":
 		cursor, _ := strconv.ParseInt(query.Get("before"), 10, 64)
-		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(m)-'user_id'),'[]') FROM
+		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(m)-'user_id' ORDER BY m.id DESC),'[]') FROM
 		 (SELECT * FROM studio_entries WHERE user_id=$1 AND ($2::bigint=0 OR id<$2) ORDER BY id DESC LIMIT 500) m`, uid, cursor)
 	case "latest":
 		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(m)-'user_id'),'[]') FROM
 		(SELECT * FROM studio_entries WHERE user_id=$1 AND status='unread' AND NOT hidden AND studio_visible(user_id,id,feed_id)
 		ORDER BY published DESC,id DESC LIMIT 50) m`, uid)
+	case "related":
+		row = s.db.QueryRowContext(ctx, `WITH terms AS (
+		 SELECT DISTINCT word FROM entries e CROSS JOIN LATERAL
+		 unnest(tsvector_to_array(to_tsvector(left(e.title,500)))) word
+		 WHERE e.user_id=$1 AND e.id=$2 AND length(word)>3 LIMIT 8
+		), q AS (SELECT websearch_to_tsquery(string_agg(word,' OR ')) AS query FROM terms)
+		SELECT coalesce(jsonb_agg(id),'[]') FROM (SELECT e.id FROM entries e CROSS JOIN q
+		 WHERE e.user_id=$1 AND e.id<>$2 AND e.document_vectors @@ q.query
+		 ORDER BY ts_rank(e.document_vectors,q.query) DESC,e.id DESC LIMIT 10) related`, uid, id)
 	case "feeds":
 		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(r)),'[]') FROM (
 		 SELECT f.id,f.title,c.title AS category,f.parsing_error_count AS errors,f.parsing_error_msg AS error,
