@@ -637,9 +637,12 @@
     async function activityView(page, render) {
         const data = await S.api('stats');
         const current = localClock(Date.now()).date;
-        const period = select(Object.fromEntries([...new Set([current, ...data.map(item => item.day)])
-            .flatMap(date => page === 'wrapped' ? [date.slice(0,7),date.slice(0,4)] : [date.slice(0,7)])
-            .sort().reverse().map(key => [key, key])), current.slice(0,7));
+        const dates = [current, ...data.map(item => item.day)];
+        const periods = new Set(dates.flatMap(date => page === 'wrapped'
+            ? [date.slice(0, 7), date.slice(0, 4)]
+            : [date.slice(0, 7)]));
+        const options = [...periods].sort().reverse().map(key => [key, key]);
+        const period = select(Object.fromEntries(options), current.slice(0, 7));
         const track = el('input', {type:'checkbox', checked:S.pref('tracking', false)});
         track.onchange = () => S.toggleTracking(track.checked);
         const result = stack();
