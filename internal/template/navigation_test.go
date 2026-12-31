@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: Copyright The Miniflux Authors. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package template
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/PuerkitoBio/goquery"
+	"miniflux.app/v2/internal/config"
+	"miniflux.app/v2/internal/model"
+)
+
+func TestNavigation(t *testing.T) {
+	previous := config.Opts
+	config.Opts = config.NewConfigOptions()
+	t.Cleanup(func() { config.Opts = previous })
+	engine := NewEngine("/rss")
+	engine.ParseTemplates()
+	data := map[string]any{
+		"language":        "it_IT",
+		"theme":           "system_sans_serif",
+		"csrf":            "form_token",
+		"user":            &model.User{Username: "Anna", DefaultHomePage: "starred", Timezone: "Europe/Rome"},
+		"countUnread":     0,
+		"countErrorFeeds": 2,
+		"menu":            "unread",
+	}
+	render := func(name string) *goquery.Document {
+		t.Helper()
+		output := engine.Render(name+".html", data)
+		doc, err := goquery.NewDocumentFromReader(bytes.NewReader(output))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	list := render("unread_entries")
+	for _, selector := range []string{
+		".brand[href='/rss/starred']",
+		".account form[action='/rss/logout'][method=post] input[name=csrf][value=form_token]",
+		".primary-nav:not([hidden]) a[aria-current=page][href='/rss/unread']",
+		"[data-page=feeds] .feed-errors",
+		".unread-categories a[aria-current=page]",
+		".unread-hero .unread-counter",
+	} {
+		if list.Find(selector).Length() != 1 {
+			t.Errorf("expected exactly one %s", selector)
+		}
+	}
+	if got := list.Find(".primary-nav a").Length(); got != 4 {
+		t.Errorf("expected 4 destinations, got %d", got)
+	}
+	if list.Find("[data-action=markPageAsRead]").Length() != 0 {
+		t.Error("empty list has actions")
+	}
+	for _, page := range []string{"unread", "starred", "feeds", "search", "history", "categories", "settings"} {
+		if list.Find("[data-page="+page+"]").Length() != 1 {
+			t.Errorf("missing or duplicate shortcut for %s", page)
+		}
+	}
+	if !strings.Contains(list.Find(".unread-hero").Text(), "Da leggere") {
+		t.Error("missing Italian heading")
+	}
+	data["menu"] = "settings"
+	data["sessions"] = []model.WebSession{{ID: "this"}, {ID: "other"}}
+	data["currentSessionID"] = "this"
+	sessions := render("sessions")
+	if sessions.Find(".current-session").Length() != 1 || sessions.Find(".current-session [data-confirm]").Length() != 0 ||
+		sessions.Find(".account-record [data-url='/rss/sessions/other/remove']").Length() != 1 {
+		t.Error("only other sessions should have a removal action")
+	}
+	data["apiKeys"] = model.APIKeys{{ID: 9, Description: "Reader", Token: "never-expose"}}
+	keys := render("api_keys")
+	if strings.Contains(keys.Text(), "never-expose") || keys.Find(".account-record [data-url='/rss/keys/9/delete']").Length() != 1 {
+		t.Error("an existing API key should display only its metadata and removal action")
+	}
+	delete(data, "user")
+	login := render("login")
+	if login.Find(".account, .bottom-bar").Length() != 0 || login.Find("form[action='/rss/login'] input[name=csrf]").Length() != 1 {
+		t.Error("unexpected login navigation or form")
+	}
+	data["cspNonce"] = "offlineNonce"
+	offline := render("offline")
+	if offline.Find("style[nonce=offlineNonce]").Length() != 1 || offline.Find("a[href='/rss/unread']").Length() != 1 {
+		t.Error("offline page cannot be styled or revisited")
+	}
+}
