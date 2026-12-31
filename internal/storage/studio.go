@@ -81,6 +81,11 @@ func (s *Storage) studioRead(ctx context.Context, uid int64, action string, quer
 		 SELECT kind,jsonb_object_agg(key,data) items FROM studio_docs WHERE user_id=$1 AND kind!='rule_cursor' GROUP BY kind) d`, uid)
 	case "content":
 		row = s.db.QueryRowContext(ctx, `SELECT jsonb_build_object('content',content,'id',id,'title',title,'url',url,'status',status,'starred',starred) FROM entries WHERE user_id=$1 AND id=$2`, uid, id)
+	case "alerts":
+		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(r)),'[]') FROM (
+		 SELECT l.id,l.title,l.message,l.entry_id FROM studio_log l JOIN entries e ON e.id=l.entry_id AND e.user_id=l.user_id
+		 WHERE l.user_id=$1 AND l.action='notify' AND NOT l.undone AND studio_visible(e.user_id,e.id,e.feed_id)
+		 ORDER BY l.id DESC LIMIT 50) r`, uid)
 	case "log":
 		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(r)),'[]') FROM (SELECT id,title,action,message,created,undone,entry_id FROM studio_log WHERE user_id=$1 ORDER BY id DESC LIMIT 500) r`, uid)
 	case "stats":

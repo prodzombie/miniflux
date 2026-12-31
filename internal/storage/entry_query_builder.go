@@ -237,7 +237,7 @@ func (e *EntryQueryBuilder) WithOffset(offset int) *EntryQueryBuilder {
 }
 
 func (e *EntryQueryBuilder) WithStudioVisibility() *EntryQueryBuilder {
-	e.conditions = append(e.conditions, "studio_visible(e.user_id,e.id,e.feed_id)")
+	e.conditions = append(e.conditions, "(NOT EXISTS (SELECT FROM studio_docs WHERE user_id=$1 AND kind IN ('snooze','quiet')) OR studio_visible(e.user_id,e.id,e.feed_id))")
 	return e
 }
 

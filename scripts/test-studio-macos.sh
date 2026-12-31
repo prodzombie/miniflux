@@ -142,4 +142,8 @@ if [[ ! -d node_modules/playwright ]]; then
     "$work/node_modules/.bin/playwright" install chromium webkit
 fi
 check browsers env "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
+# Keep the synthetic rows out of both the integration suites and the browser fixtures.
+for size in 10000 100000; do
+    pg -v volume="$size" -f - < tests/studio-benchmark.sql > "$artifacts/bench-$size.log"
+done
 exit "$failed"

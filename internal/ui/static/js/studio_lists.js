@@ -197,7 +197,7 @@
         const source = select({unread:t('Unread','Da leggere'),starred:t('Starred','Preferiti'),read:t('Archive','Archivio')}, 'unread');
         const limit = select({'':t('Any length', 'Qualsiasi durata'), 2:'≤ 2 min', 5:'≤ 5 min', 10:'≤ 10 min', 15:'≤ 15 min'}, '');
         const result = stack();
-        const seen = new Set();
+        const seen = new Set(S.pref('recentSurprises', []));
         function draw() {
             const candidates = S.entries.filter(e => S.visible(e) && inCategory(e, category) &&
                 (source.value === 'starred' ? e.starred : e.status === source.value) &&
@@ -210,6 +210,7 @@
             }
             const chosen = choices[Math.floor(Math.random() * choices.length)];
             seen.add(chosen.id);
+            S.prefer('recentSurprises', [...seen].slice(-30));
             result.replaceChildren(el('h3', {}, chosen.title), sub(meta(chosen)),
                 el('p', {}, chosen.text?.slice(0, 320) || ''),
                 row(S.button(t('Read', 'Leggi'), () => S.read(chosen.id)), S.button(snooze, () => S.snooze(chosen.id))));

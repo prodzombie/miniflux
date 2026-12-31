@@ -155,12 +155,12 @@
         document.querySelector(".topbar")?.after(tools);
         panel.addEventListener("keydown",event=>event.stopPropagation());
         for (const fn of callbacks) Promise.resolve().then(fn).catch(warn);
-        api("log").then(items=>{
-            const notice=items.find(x=>x.action==="notify"&&!x.undone&&x.id>pref("lastNotice",0));
+        api("alerts").then(items=>{
+            const notice=items.find(x=>!pref("notice-"+x.id,false));
             if (notice) {
                 tools.append(button("● "+t("Alerts","Avvisi"),()=>{
-                    prefer("lastNotice",notice.id);
-                    show(t("Alerts","Avvisi"),...items.filter(x=>x.action==="notify"&&!x.undone)
+                    for (const item of items) prefer("notice-"+item.id,true);
+                    show(t("Alerts","Avvisi"),...items
                         .map(x=>button(x.message+" · "+x.title,()=>read(x.entry_id))));
                 }));
             }
