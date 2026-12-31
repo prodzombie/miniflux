@@ -3,8 +3,11 @@
 {{ define "page_header"}}
 <section class="page-header" aria-labelledby="page-header-title">
     <h1 id="page-header-title" dir="auto">{{ .feed.Title }}</h1>
-    <nav aria-label="{{ .feed.Title }} {{ t "menu.title" }}">
+    <nav class="feed-subnav" aria-label="{{ .feed.Title }} {{ t "menu.title" }}">
         <ul>
+            <li>
+                <a href="{{ routePath "/subscribe" }}">{{ icon "add-feed" }}{{ t "menu.add_feed" }}</a>
+            </li>
             <li>
                 <a href="{{ routePath "/feeds" }}">{{ icon "feeds" }}{{ t "menu.feeds" }}</a>
             </li>
@@ -37,7 +40,7 @@
     </div>
     {{ end }}
 
-    <form action="{{ routePath "/feed/%d/update" .feed.ID }}" method="post" autocomplete="off">
+    <form class="management-form" action="{{ routePath "/feed/%d/update" .feed.ID }}" method="post" autocomplete="off">
         <input type="hidden" name="csrf" value="{{ .csrf }}">
 
         {{ if .errorMessage }}
@@ -78,8 +81,10 @@
             </div>
         </fieldset>
 
-        <fieldset>
-            <legend>{{ t "form.feed.fieldset.network_settings" }}</legend>
+        <details class="management-advanced" {{ if .errorMessage }}open{{ end }}>
+            <summary>{{ t "form.feed.fieldset.network_settings" }}</summary>
+            <fieldset>
+            <legend class="sr-only">{{ t "form.feed.fieldset.network_settings" }}</legend>
 
             <label for="form-feed-username">{{ t "form.feed.label.feed_username" }}</label>
             <input type="text" name="feed_username" id="form-feed-username" value="{{ .form.Username }}" spellcheck="false">
@@ -115,10 +120,13 @@
             <div class="buttons">
                 <button type="submit" class="button button-primary" data-label-loading="{{ t "form.submit.saving" }}">{{ t "action.update" }}</button>
             </div>
-        </fieldset>
+            </fieldset>
+        </details>
 
-        <fieldset>
-            <legend>{{ t "form.feed.fieldset.rules" }}</legend>
+        <details class="management-advanced" {{ if .errorMessage }}open{{ end }}>
+            <summary>{{ t "form.feed.fieldset.rules" }}</summary>
+            <fieldset>
+            <legend class="sr-only">{{ t "form.feed.fieldset.rules" }}</legend>
 
             <div class="form-label-row">
                 <label for="form-scraper-rules">
@@ -200,7 +208,8 @@
             <div class="buttons">
                 <button type="submit" class="button button-primary" data-label-loading="{{ t "form.submit.saving" }}">{{ t "action.update" }}</button>
             </div>
-        </fieldset>
+            </fieldset>
+        </details>
 
         <fieldset>
             <legend>{{ t "form.feed.fieldset.integration" }}</legend>

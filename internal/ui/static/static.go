@@ -94,7 +94,7 @@ func GenerateStylesheetsBundles() error {
 	for bundleName, srcFiles := range bundles {
 		var buffer bytes.Buffer
 
-		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css") {
+		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css") {
 			fileData, err := stylesheetFiles.ReadFile(srcFile)
 			if err != nil {
 				return err
