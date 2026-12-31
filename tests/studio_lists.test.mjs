@@ -5,6 +5,23 @@ const S = {
     t: english => english,
     timezone: 'Europe/Rome',
     ready() {},
+    el: () => ({
+        children: [],
+        append(item) {
+            item.parentNode = this;
+            this.children.push(item);
+        },
+        replaceChildren(...items) {
+            this.children.forEach(item => { item.parentNode = null; });
+            this.children = [];
+            items.forEach(item => this.append(item));
+        },
+        remove() {
+            const parent = this.parentNode;
+            parent.children = parent.children.filter(item => item !== this);
+        },
+    }),
+    button: (label, click) => ({...S.el(), label, click}),
     register() {},
     snoozes: {},
     quiet: {},
@@ -74,8 +91,8 @@ test('feed health counts completed articles once across hourly records and inclu
         {day:'2026-03-01',seconds:10,completed:true,entry_id:3},
         {day:'2026-04-01',seconds:5,completed:true,entry_id:2},
     ];
-    assert.deepEqual(S.feedActivity(records,'2026-03-31',30),{seconds:210,completed:1});
-    assert.deepEqual(S.feedActivity(records,'2026-03-31',90),{seconds:220,completed:2});
+    assert.deepEqual(S.feedActivity(records,'2026-03-31',30),{seconds:210,completed:1,opened:2});
+    assert.deepEqual(S.feedActivity(records,'2026-03-31',90),{seconds:220,completed:2,opened:3});
 });
 
 test('shortest suggestion stays outside an undersized session', () => {
@@ -84,3 +101,55 @@ test('shortest suggestion stays outside an undersized session', () => {
     assert.equal(S.mix(candidates,'short')[0].minutes,2);
 });
 
+
+test('custom durations ignore invalid estimates and cap even the largest session', () => {
+    const many = Array.from({length:500}, (_, i) => entry(i + 1, i % 4, 1));
+    const invalid = [0,-5,NaN,Infinity,1.5].map((value,i) => entry(501 + i, 5, value));
+    for (const budget of [5,15,30,17,480]) {
+        const queue = S.planSession([...many,...invalid], budget);
+        assert.equal(queue.length, budget);
+        assert.ok(queue.every((e, i) => e.minutes === 1 && e.feed_id !== queue[i-1]?.feed_id));
+    }
+});
+
+test('snooze resolves account wall times across DST and rejects nonexistent hours', () => {
+    const resolve = value => S.localTime(Date.parse(value + 'Z'));
+    assert.equal(resolve('2026-03-29T08:00'), Date.parse('2026-03-29T06:00Z'));
+    assert.equal(resolve('2026-10-25T08:00'), Date.parse('2026-10-25T07:00Z'));
+    assert.ok(Number.isNaN(resolve('2026-03-29T02:30')));
+    S.timezone = 'America/New_York';
+    assert.equal(resolve('2026-03-29T08:00'), Date.parse('2026-03-29T12:00Z'));
+    S.timezone = 'Europe/Rome';
+});
+
+test('paged lists retain earlier articles and do not duplicate boundary results', async () => {
+    const target = S.el();
+    const seen = [];
+    const items = Array.from({length:34}, (_, i) => entry(i + 1, 1, 1));
+    S.query = async ({offset, limit}) => {
+        assert.equal(limit, 31);
+        return offset ? items.slice(29) : items.slice(0, limit);
+    };
+    await S.readList(target, {source:'collection'}, e => {
+        seen.push(e.id);
+        return S.el();
+    });
+    const [list] = target.children;
+    assert.equal(seen.length, 30);
+    await list.children.at(-1).click();
+    assert.deepEqual(seen, ids(items));
+    assert.equal(list.children.length, 34);
+});
+
+test('older responses cannot overwrite a more recent selection', async () => {
+    const target = S.el();
+    const seen = [];
+    let release;
+    S.query = async ({source}) => source === 'unread' ? new Promise(resolve => { release = resolve; }) : [entries[0]];
+    const render = e => { seen.push(e.id); return S.el(); };
+    const previous = S.readList(target, {source:'unread'}, render);
+    await S.readList(target, {source:'starred'}, render);
+    release([entries[1]]);
+    await previous;
+    assert.deepEqual(seen, [entries[0].id]);
+});

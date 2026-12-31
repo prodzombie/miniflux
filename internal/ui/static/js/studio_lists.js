@@ -87,7 +87,7 @@
     };
 
     S.planSession = (entries, budget) => {
-        const queue = S.mix(entries, 'balanced');
+        const queue = S.mix(entries.filter(e => Number.isSafeInteger(e.minutes) && e.minutes > 0), 'balanced');
         const result = [];
         while (budget > 0 && queue.length) {
             const last = result.at(-1)?.feed_id;
@@ -137,54 +137,65 @@
     const remove = t('Delete', 'Elimina');
     const edit = t('Edit', 'Modifica');
     const snooze = t('Snooze', 'Rimanda');
-    const title = id => S.pages.get(id).title;
+    const title = id => S.pages.get(id)?.title;
     const back = id => S.button(t('Back', 'Indietro'), () => S.open(id));
-    const unread = () => S.entries.filter(e => e.status === 'unread' && S.visible(e));
-    const getEntry = id => S.entries.find(e => e.id === Number(id));
+    const categories = () => Object.fromEntries(S.feeds.map(feed => [feed.category_id, feed.category]));
     const meta = e => [e.feed, minutes(e.minutes), stamp(new Date(e.published))].join(' · ');
-    const entryButton = (e, fn = () => S.read(e.id)) => S.button(e.title, fn);
+    const entryButton = (e, fn = () => S.read(e.id, '', e.status)) => S.button(e.title, fn);
     const total = entries => entries.reduce((sum,e) => sum + e.minutes, 0);
 
-    function articleList(entries, actions) {
+    const categorySelect = () => select({'':t('All categories', 'Tutte le categorie'), ...categories()}, '');
+
+    function articleRow(entry) {
+        return row(el('div', {class:'sl-item'}, entryButton(entry), sub(meta(entry))),
+            S.button(snooze, () => S.snooze(entry.id)));
+    }
+
+    async function readList(target, query, render = articleRow) {
         const list = stack();
+        target.replaceChildren(list);
         let offset = 0;
-        function page() {
-            if (!entries.length) return list.replaceChildren(empty());
-            const next = entries.slice(offset, offset + 30);
-            const items = next.map(e => row(
-                el('div', {class:'sl-item'}, entryButton(e), sub(meta(e))),
-                ...actions(e)
-            ));
-            offset += next.length;
-            list.append(...items);
-            if (offset < entries.length) {
-                const more = S.button(t('Show more', 'Mostra altri'), () => {
-                    more.remove();
-                    page();
+        const seen = new Set();
+        async function page() {
+            const entries = await S.query({...query, offset, limit:31});
+            if (list.parentNode !== target) return;
+            if (!entries.length && !offset) return list.append(empty());
+            for (const entry of entries.slice(0,30)) {
+                if (seen.has(entry.id)) continue;
+                seen.add(entry.id);
+                const item = render(entry);
+                if (item) list.append(item);
+            }
+            offset += Math.min(entries.length, 30);
+            if (entries.length > 30 && query.mode !== 'random') {
+                const more = S.button(t('Show more', 'Mostra altri'), async () => {
+                    more.disabled = true;
+                    try {
+                        await page();
+                        more.remove();
+                    } finally {
+                        more.disabled = false;
+                    }
                 });
                 list.append(more);
             }
         }
-        page();
-        return list;
+        await page();
     }
 
-    const readList = entries => articleList(entries, e => [S.button(snooze, () => S.snooze(e.id))]);
-    const categorySelect = () => select({'':t('All categories', 'Tutte le categorie'),
-        ...Object.fromEntries(S.entries.map(e => [e.category_id, e.category]))}, '');
-    const inCategory = (e, category) => !category.value || String(e.category_id) === category.value;
+    S.readList = readList;
 
     S.register('mixer', t('Feed mixer', 'Mix di feed'), async () => {
         await S.load();
-        const mode = select(modes, S.pref('mix', 'balanced'));
+        const saved = S.pref('mix', 'balanced');
+        const mode = select(modes, Object.hasOwn(modes, saved) ? saved : 'balanced');
         const category = categorySelect();
         const results = stack();
         const shuffle = S.button(t('Shuffle', 'Mescola'), render);
         function render() {
             S.prefer('mix', mode.value);
             shuffle.hidden = mode.value !== 'random';
-            const entries = S.mix(unread().filter(e => inCategory(e, category)), mode.value);
-            results.replaceChildren(sub(entries.length + ' · ' + minutes(total(entries))), readList(entries));
+            return readList(results, {source:'unread', category:Number(category.value), mode:mode.value}).catch(S.warn);
         }
         mode.onchange = category.onchange = render;
         render();
@@ -197,148 +208,175 @@
         const source = select({unread:t('Unread','Da leggere'),starred:t('Starred','Preferiti'),read:t('Archive','Archivio')}, 'unread');
         const limit = select({'':t('Any length', 'Qualsiasi durata'), 2:'≤ 2 min', 5:'≤ 5 min', 10:'≤ 10 min', 15:'≤ 15 min'}, '');
         const result = stack();
-        const seen = new Set(S.pref('recentSurprises', []));
-        function draw() {
-            const candidates = S.entries.filter(e => S.visible(e) && inCategory(e, category) &&
-                (source.value === 'starred' ? e.starred : e.status === source.value) &&
-                (!limit.value || e.minutes <= Number(limit.value)));
+        const previous = S.pref('recentSurprises', []);
+        let recent = Array.isArray(previous) ? previous.slice(-30) : [];
+        async function draw() {
+            const pending = stack();
+            result.replaceChildren(pending);
+            const candidates = await S.query({source:source.value, category:Number(category.value),
+                minutes:Number(limit.value), mode:'random', limit:31});
+            if (pending.parentNode !== result) return;
             if (!candidates.length) return result.replaceChildren(empty());
-            let choices = candidates.filter(e => !seen.has(e.id));
-            if (!choices.length) {
-                seen.clear();
-                choices = candidates;
-            }
-            const chosen = choices[Math.floor(Math.random() * choices.length)];
-            seen.add(chosen.id);
-            S.prefer('recentSurprises', [...seen].slice(-30));
+            const chosen = candidates.find(e => !recent.includes(e.id)) ||
+                candidates.find(e => e.id !== recent.at(-1)) || candidates[0];
+            recent = [...recent.filter(id => id !== chosen.id), chosen.id].slice(-30);
+            S.prefer('recentSurprises', recent);
             result.replaceChildren(el('h3', {}, chosen.title), sub(meta(chosen)),
                 el('p', {}, chosen.text?.slice(0, 320) || ''),
-                row(S.button(t('Read', 'Leggi'), () => S.read(chosen.id)), S.button(snooze, () => S.snooze(chosen.id))));
+                row(S.button(t('Read', 'Leggi'), () => S.read(chosen.id, '', chosen.status)), S.button(snooze, () => S.snooze(chosen.id))));
         }
-        source.onchange = category.onchange = limit.onchange = draw;
-        draw();
+        source.onchange = category.onchange = limit.onchange = () => draw().catch(S.warn);
+        draw().catch(S.warn);
         S.show(title('surprise'), row(label(t('Source','Fonte'),source), label(t('Category', 'Categoria'), category), label(t('Duration', 'Durata'), limit)),
             result, S.button(t('Another article', 'Un altro articolo'), draw));
     });
 
     function offlineButton(queue) {
-        return S.offline && S.button(t('Save offline','Salva offline'), () => S.offline(queue.map(e => e.id)));
+        return S.offline && S.button(t('Save offline','Salva offline'), () => S.offline(queue.map(e => e.id), true));
     }
 
     async function sessionView(session) {
         const {queue, budget, done, finished} = session;
-        const index = queue.findIndex(e => !done.includes(e.id) && getEntry(e.id));
+        const entries = await S.query({source:'ids', ids:queue.map(e => e.id)});
+        const byId = new Map(entries.map(e => [e.id, e]));
+        const index = queue.findIndex(e => !done.includes(e.id) && byId.has(e.id));
         const elapsed = total(queue.filter(e => done.includes(e.id)));
         const complete = index < 0 || finished;
-        const next = index < 0 ? null : getEntry(queue[index].id);
+        const next = index < 0 ? null : byId.get(queue[index].id);
         const summary = stack(
             el('h3', {}, complete ? t('Session summary', 'Riepilogo sessione') : t('Reading plan', 'Piano di lettura')),
             el('progress', {value:elapsed, max:budget, 'aria-label':t('Reading progress', 'Avanzamento lettura')}),
             sub(done.length + ' / ' + queue.length + ' · ' + minutes(elapsed) + ' / ' + minutes(budget))
         );
         async function update(changes) {
-            const updated = {...session, ...changes};
-            await S.put('session', 'active', updated);
+            const updated = {...session, ...changes, updated:new Date().toISOString()};
+            await S.put('session', 'active', updated, session);
             await sessionView(updated);
         }
         const controls = row();
         if (complete) {
-            controls.append(S.button(t('New session', 'Nuova sessione'), sessionSetup));
+            controls.append(S.button(t('New session', 'Nuova sessione'), () => sessionSetup(session)));
         } else {
             if (next && S.id !== next.id) {
-                controls.append(S.button(t('Resume', 'Riprendi'), () => S.read(next.id)));
+                controls.append(S.button(t('Resume', 'Riprendi'), () => S.read(next.id, '', next.status)));
             }
             controls.append(S.button(t('Finish session', 'Termina sessione'), () => update({finished:true})));
-            if (S.offline) controls.append(offlineButton(queue));
+            if (S.offline) controls.append(offlineButton(queue.filter(({id}) => byId.has(id))));
         }
         const list = stack(...queue.map(({id, minutes: length}) => {
-            const e = getEntry(id);
+            const e = byId.get(id);
             if (!e) return sub(t('Article no longer available', 'Articolo non più disponibile'));
             const checked = done.includes(id);
             const toggle = el('input', {type:'checkbox', checked, 'aria-label':t('Finished reading', 'Lettura completata') + ' ' + e.title});
-            toggle.onchange = () => update({done: checked ? done.filter(item => item !== id) : [...done, id]});
+            toggle.onchange = async () => {
+                toggle.disabled = true;
+                try {
+                    await update({done: checked ? done.filter(item => item !== id) : [...done, id]});
+                } catch (error) {
+                    toggle.checked = checked;
+                    toggle.disabled = false;
+                    S.warn(error);
+                }
+            };
             return row(toggle, el('div', {class:'sl-item'}, entryButton(e), sub(e.feed + ' · ' + minutes(length))));
         }));
         S.show(title('session'), summary, controls, list);
     }
 
-    async function sessionSetup() {
+    function sessionSetup(previous = null) {
         const category = categorySelect();
         const length = input(15, {type:'number', min:1, max:480});
         const plan = stack();
-        function render() {
-            if (!length.validity.valid) return plan.replaceChildren();
+        async function render() {
+            const pending = stack();
+            plan.replaceChildren(pending);
+            if (!length.validity.valid || !Number.isInteger(Number(length.value))) return;
             const budget = Number(length.value);
-            const candidates = unread().filter(e => inCategory(e, category));
+            const query = {source:'unread', category:Number(category.value)};
+            const candidates = await S.query({...query, mode:'balanced', minutes:budget});
+            if (pending.parentNode !== plan) return;
             const queue = S.planSession(candidates, budget);
             if (!queue.length) {
-                if (!candidates.length) return plan.replaceChildren(empty());
-                const shortest = S.mix(candidates,'short')[0];
+                const [shortest] = await S.query({...query, mode:'short', limit:1});
+                if (pending.parentNode !== plan) return;
+                if (!shortest) return plan.replaceChildren(empty());
                 return plan.replaceChildren(sub(t('Shortest available article','Articolo più breve disponibile') + ' · ' + minutes(shortest.minutes)),
-                    entryButton(shortest), S.button(t('Use this duration','Usa questa durata'), () => {
+                    entryButton(shortest), shortest.minutes <= Number(length.max) && S.button(t('Use this duration','Usa questa durata'), () => {
                         length.value = shortest.minutes;
-                        render();
+                        render().catch(S.warn);
                     }));
             }
             const start = S.button(t('Start session', 'Inizia sessione'), async () => {
-                const session = {budget, done:[], queue:queue.map(e => ({id:e.id, minutes:e.minutes}))};
-                await S.put('session', 'active', session);
-                S.read(queue[0].id);
+                const session = {budget, done:[], updated:new Date().toISOString(), queue:queue.map(e => ({id:e.id, minutes:e.minutes}))};
+                start.disabled = true;
+                try {
+                    await S.put('session', 'active', session, previous);
+                    S.read(queue[0].id, '', queue[0].status);
+                } finally {
+                    start.disabled = false;
+                }
             });
             plan.replaceChildren(row(sub(queue.length + ' · ' + minutes(total(queue)) + ' / ' + minutes(budget)), start, offlineButton(queue)),
                 stack(...queue.map(e => el('p', {}, e.title, ' ', sub(e.feed + ' · ' + minutes(e.minutes))))));
         }
-        length.oninput = category.onchange = render;
-        render();
+        length.oninput = category.onchange = () => render().catch(S.warn);
+        render().catch(S.warn);
         S.show(title('session'), row(...[5, 15, 30].map(n => S.button(minutes(n), () => {
             length.value = n;
-            render();
+            return render();
         }))), row(label(t('Minutes available', 'Minuti disponibili'), length), label(t('Category', 'Categoria'), category)), plan);
     }
 
     S.register('session', t('Reading session', 'Sessione di lettura'), async () => {
-        await S.load();
+        await S.refresh();
         const session = await S.get('session', 'active');
-        if (session) return sessionView(session);
+        if (session?.queue?.length) return sessionView(session);
         return sessionSetup();
     });
 
     S.ready(async () => {
         if (!S.id) return;
         const session = await S.get('session', 'active');
-        if (!session || session.finished || !session.queue.some(e => e.id === S.id)) return;
+        if (!session?.queue?.length || session.finished || !session.queue.some(e => e.id === S.id)) return;
         S.tools.append(S.button(t('Session', 'Sessione'), () => S.open('session')));
+        const entries = await S.query({source:'ids', ids:session.queue.map(e => e.id)});
+        const byId = new Map(entries.map(e => [e.id,e]));
         const current = session.queue.findIndex(e => e.id === S.id);
-        const remaining = session.queue.filter(e => e.id !== S.id && !session.done.includes(e.id));
-        if (session.done.includes(S.id) && !remaining.length) return;
-        const label = remaining.length ? t('Next in session','Prossimo nella sessione') : t('Finish session','Termina sessione');
+        const order = [...session.queue.slice(current+1), ...session.queue.slice(0,current)];
+        const next = order.find(e => byId.has(e.id) && !session.done.includes(e.id));
+        if (session.done.includes(S.id) && !next) return;
+        const label = next ? t('Next in session','Prossimo nella sessione') : t('Finish session','Termina sessione');
         S.tools.append(S.button(label, async () => {
             const active = await S.get('session','active');
-            if (active !== session || active.finished) return S.open('session');
+            if (active?.updated !== session.updated || active?.finished) return S.open('session');
             const done = [...new Set([...active.done, S.id])];
-            const order = [...active.queue.slice(current+1), ...active.queue.slice(0,current)];
-            const next = order.find(e => !done.includes(e.id));
-            await S.put('session', 'active', {...active, done});
-            if (next) S.read(next.id);
+            await S.put('session', 'active', {...active, done, finished:!next, updated:new Date().toISOString()}, active);
+            if (next) S.read(next.id, '', byId.get(next.id).status);
             else await S.open('session');
         }));
     });
 
     function localTarget(now, days = 1, hour = 8) {
         const date = localClock(now).date;
-        const target = Date.parse(date) + days * day + hour * 3600000;
-        // Correct for the offset at the destination, including overnight DST transitions.
-        let result = target;
-        for (let i = 0; i < 2; i++) {
-            const clock = localClock(result);
-            result += target - Date.parse(clock.date + 'T' + clock.time + 'Z');
-        }
-        return result;
+        return localTime(Date.parse(date) + days * day + hour * 3600000);
     }
+
+    function localTime(target) {
+        let result = target;
+        for (let i = 0; i < 3; i++) {
+            const clock = localClock(result);
+            const diff = target - Date.parse(clock.date + 'T' + clock.time + 'Z');
+            if (!diff) return result;
+            result += diff;
+        }
+        return NaN;
+    }
+
+    S.localTime = localTime;
 
     S.snooze = async id => {
         await S.load();
-        const e = getEntry(id);
+        const [e] = await S.query({source:'ids', ids:[Number(id)]});
         if (!e) return S.toast(empty().textContent);
         const clock = localClock(Date.now());
         const custom = input(clock.date + 'T' + clock.time, {type:'datetime-local'});
@@ -356,36 +394,36 @@
         S.show(snooze, el('h3', {}, e.title),
             row(...choices.map(([name, ms]) => S.button(name, () => postpone(ms ? Date.now() + ms : localTarget(Date.now())))),
                 clock.time < '20:00' && S.button(t('Tonight', 'Stasera'), () => postpone(localTarget(Date.now(),0,20))),
-                S.button(t('Weekend', 'Fine settimana'), () => postpone(localTarget(Date.now(),(6-clock.weekday+7)%7 || 7,9)))) ,
+                S.button(t('Weekend', 'Fine settimana'), () => postpone(localTarget(Date.now(),(6-clock.weekday+7)%7 || 7,9)))),
             row(label(t('Until', 'Fino a') + ' · ' + S.timezone, custom), S.button(save, () => {
                 if (!custom.value) return S.toast(t('Invalid time.', 'Orario non valido.'));
-                const target = Date.parse(custom.value + 'Z');
-                const local = localClock(target);
-                const offset = Date.parse(local.date + 'T' + local.time + 'Z') - target;
-                const actual = localClock(target - offset);
-                if (custom.value !== actual.date + 'T' + actual.time) return S.toast(t('Invalid time.', 'Orario non valido.'));
-                return postpone(target - offset);
+                const time = localTime(Date.parse(custom.value + 'Z'));
+                if (!Number.isFinite(time)) return S.toast(t('Invalid time.', 'Orario non valido.'));
+                return postpone(time);
             })), back('snooze'));
     };
 
     S.register('snooze', t('Snoozed articles', 'Articoli rimandati'), async () => {
-        await S.load();
-        const deferred = S.entries.filter(e => Date.parse(S.snoozes[e.id]?.until) > Date.now())
-            .sort((a,b) => Date.parse(S.snoozes[a.id].until) - Date.parse(S.snoozes[b.id].until));
-        const pending = stack(...deferred.map(e => row(
-            el('div', {class:'sl-item'}, entryButton(e), sub(stamp(new Date(S.snoozes[e.id].until)))),
-            S.button(t('Wake now', 'Ripristina'), async () => {
-                await S.remove('snooze', e.id);
-                await S.open('snooze');
-            })
-        )));
-        const search = input('', {type:'search', required:false});
+        await S.refresh();
+        const pending = stack();
+        await readList(pending, {source:'snooze'}, e => {
+            const until = e.doc?.until;
+            if (!until) return null;
+            return row(el('div', {class:'sl-item'}, entryButton(e), sub(stamp(new Date(until)))),
+                S.button(t('Wake now', 'Ripristina'), async () => {
+                    await S.remove('snooze', e.id);
+                    await S.open('snooze');
+                }));
+        });
+        const search = input('', {type:'search', required:false, maxlength:120});
         const results = stack();
-        function render() {
-            const query = search.value.toLowerCase();
-            results.replaceChildren(readList(unread().filter(e => (e.title + ' ' + e.feed).toLowerCase().includes(query))));
-        }
-        search.oninput = render;
+        const render = () => readList(results, {source:'unread', search:search.value.trim()}).catch(S.warn);
+        let timer;
+        search.oninput = () => {
+            clearTimeout(timer);
+            results.replaceChildren();
+            timer = setTimeout(render, 200);
+        };
         render();
         S.show(title('snooze'), pending, label(t('Find an unread article to snooze', 'Cerca un articolo da rimandare'), search), results);
     });
@@ -409,7 +447,7 @@
     }
 
     S.register('quiet', t('Quiet feeds', 'Feed silenziosi'), async () => {
-        await S.load();
+        await S.refresh();
         const search = input('', {type:'search', required:false});
         const list = stack();
         function render() {
@@ -460,7 +498,7 @@
                 status:{unread:t('Unread','Da leggere'), read:t('Read','Letto')},
                 starred:{true:t('Yes','Sì'), false:t('No','No')},
                 feed:Object.fromEntries(S.feeds.map(feed => [feed.id, feed.title])),
-                category:Object.fromEntries(S.entries.map(e => [e.category_id, e.category])),
+                category:categories(),
             };
             const initial = type === filter.field ? filter.value : '';
             const value = choices[type] ? select(choices[type], initial || Object.keys(choices[type])[0])
@@ -489,12 +527,25 @@
             filters:Array.from(lines.children, line => line.readFilter()),
             ...rule ? {enabled:enabled.checked, action:action.value, value:extra.querySelector('input')?.value.trim() || ''} : {},
         });
+        let previewTimer;
         function refresh() {
-            const data = entry();
-            const valid = data.filters.length && data.filters.every(f => f.value);
-            const matches = valid ? S.entries.filter(e => (rule || S.visible(e)) && S.matches(e, data)) : [];
-            preview.replaceChildren(el('h3', {}, t('Preview','Anteprima') + ' · ' + matches.length),
-                ...matches.slice(0, 5).map(e => sub(e.title)));
+            clearTimeout(previewTimer);
+            const {op, filters} = entry();
+            const results = stack();
+            preview.replaceChildren(el('h3', {}, t('Preview','Anteprima')), results);
+            if (!filters.length || filters.some(f => !f.value)) return;
+            previewTimer = setTimeout(async () => {
+                if (!results.isConnected) return;
+                try {
+                    const matches = await S.query({source:rule ? 'rule' : 'all', filter:{op, filters}, limit:6});
+                    if (matches.length) {
+                        results.replaceChildren(...matches.slice(0,5).map(e => sub(e.title)),
+                            matches.length > 5 && sub(t('More matches available', 'Altri risultati disponibili')));
+                    } else results.replaceChildren(empty());
+                } catch (error) {
+                    results.replaceChildren(sub(error.message));
+                }
+            }, 200);
         }
         function add(filter = {field:'status', op:'eq', value:'unread'}) {
             lines.append(filterRow(filter, refresh));
@@ -523,8 +574,16 @@
             const data = entry();
             if (!data.name || !data.filters.length || data.filters.some(f => !f.value) ||
                 (extra.children.length && !data.value)) return S.toast(t('Complete all fields.', 'Compila tutti i campi.'));
-            await S.put(kind, key || S.uuid(), data);
-            await S.open(page);
+            const submit = form.querySelector('button[type=submit]');
+            if (submit.disabled) return;
+            submit.disabled = true;
+            try {
+                await S.put(kind, key || S.uuid(), data);
+                await S.open(page);
+            } catch (error) {
+                S.warn(error);
+                submit.disabled = false;
+            }
         };
         if (saved) saved.filters.forEach(add);
         else add();
@@ -532,16 +591,18 @@
     }
 
     async function filterList(kind, page) {
-        await S.load();
+        await S.refresh();
         const docs = await S.all(kind);
         const list = stack();
         for (const [key, data] of Object.entries(docs)) {
             const rule = kind === 'rule';
-            const matches = S.entries.filter(e => (rule || S.visible(e)) && S.matches(e, data));
-            const open = rule ? () => editFilter(kind, key, data)
-                : () => S.show(data.name, back(page), readList(matches));
+            const open = rule ? () => editFilter(kind, key, data) : () => {
+                const results = stack();
+                S.show(data.name, back(page), results);
+                return readList(results, {source:'all', filter:{op:data.op, filters:data.filters}});
+            };
             const info = rule ? [actions[data.action], data.enabled ? t('Active','Attiva') : t('Paused','In pausa')].join(' · ')
-                : String(matches.length);
+                : data.filters.map(f => fields[f.field]).join(' · ');
             list.append(row(el('div', {class:'sl-item'}, S.button(data.name, open), sub(info)),
                 ...rule ? [S.button(data.enabled ? t('Pause','Pausa') : t('Enable','Attiva'), async () => {
                     if (!data.enabled) return editFilter(kind, key, {...data, enabled:true});
@@ -575,20 +636,27 @@
     }
 
     S.register('collections', t('Collections','Raccolte'), async () => {
-        await S.load();
-        const docs = await S.all('collection');
-        const entries = S.entries.filter(e => docs[e.id]);
-        const groups = groupBy(entries, e => docs[e.id].name);
+        await S.refresh();
+        
+        const groups = new Map();
         const list = stack();
-        for (const [name, group] of groups) {
-            list.append(el('h3', {}, name), articleList(group, e => [
+        await readList(list, {source:'collection'}, e => {
+            const name = e.doc?.name;
+            if (!name) return null;
+            let group = groups.get(name);
+            const first = !group;
+            if (first) {
+                group = stack(el('h3', {}, name));
+                groups.set(name, group);
+            }
+            group.append(row(el('div', {class:'sl-item'}, entryButton(e), sub(meta(e))),
                 S.button(t('Remove','Rimuovi'), async () => {
                     await S.remove('collection', e.id);
                     await S.open('collections');
-                })
-            ]));
-        }
-        S.show(title('collections'), list, ...entries.length ? [] : [empty()]);
+                })));
+            return first ? group : null;
+        });
+        S.show(title('collections'), list);
     });
 
     S.feedActivity = (records, today, days) => {
@@ -597,30 +665,30 @@
         return {
             seconds:period.reduce((sum,e) => sum + e.seconds, 0),
             completed:new Set(period.filter(e => e.completed).map(e => e.entry_id)).size,
+            opened:new Set(period.map(e => e.entry_id)).size,
         };
     };
 
     S.register('health', t('Feed health','Stato dei feed'), async () => {
         await S.load();
-        const activity = groupBy(await S.api('stats'), e => e.feed_id);
+        const [records, summaries] = await Promise.all([S.api('stats?days=90'), S.api('health')]);
+        const activity = groupBy(records, e => e.feed_id);
         const today = localClock(Date.now()).date;
-        const grouped = groupBy(S.entries, e => e.feed_id);
+        const health = new Map(summaries.map(feed => [feed.feed_id, feed]));
         const feeds = S.feeds.map(feed => {
-            const entries = grouped.get(feed.id) || [];
-            const latest = entries.reduce((max,e) => Math.max(max, Date.parse(e.created)), 0);
+            const stats = health.get(feed.id) || {};
+            const latest = Date.parse(stats.latest);
             const stale = !latest || Date.now() - latest > 30 * day;
-            const count = entries.filter(e => e.status === 'unread').length;
+            const count = stats.unread || 0;
             const status = feed.disabled ? t('Disabled','Disattivato') : feed.errors
                 ? t('Errors','Errori') + ' · ' + feed.errors : stale ? t('Inactive','Inattivo') : t('Active','Attivo');
             const info = [status, count + ' ' + t('unread','da leggere'),
                 latest ? t('Last arrival','Ultimo arrivo') + ' ' + stamp(latest) : t('No articles','Nessun articolo')];
             if (feed.checked) info.push(t('Checked','Verificato') + ' ' + stamp(new Date(feed.checked)));
             const periods = [30,90].map(days => {
-                const {seconds, completed} = S.feedActivity(activity.get(feed.id) || [], today, days);
-                const recent = entries.filter(e => Date.parse(e.created) >= Date.now()-days*day);
-                const opened = new Set((activity.get(feed.id) || []).filter(e => Date.parse(e.day) >= Date.parse(today)-(days-1)*day).map(e => e.entry_id));
-                return days + t(' days',' giorni') + ' · ' + recent.length + t(' received',' ricevuti') +
-                    ' · ' + opened.size + t(' opened',' aperti') + ' · ★ ' + recent.filter(e => e.starred).length + ' · ' + duration(seconds) + ' · ' + completed + t(' finished',' completati');
+                const {seconds, completed, opened} = S.feedActivity(activity.get(feed.id) || [], today, days);
+                return days + t(' days',' giorni') + ' · ' + (stats['received' + days] || 0) + t(' received',' ricevuti') +
+                    ' · ' + opened + t(' opened',' aperti') + ' · ★ ' + (stats['starred' + days] || 0) + ' · ' + duration(seconds) + ' · ' + completed + t(' finished',' completati');
             });
             return {feed, info, periods, severity:feed.errors ? 3 : feed.disabled ? 2 : stale ? 1 : 0};
         });
@@ -629,30 +697,33 @@
                 ...periods.map(text => sub(text)),
                 el('span', {class:'feed-errors'}, feed.error || '')),
             el('a', {href:S.base + '/feed/' + feed.id + '/edit'}, edit),
-            S.button(t('Hours','Orari'), () => quietEditor(feed)))));
+            S.pages.has('quiet') && S.button(t('Hours','Orari'), () => quietEditor(feed)))));
         S.show(title('health'), sub(t('Inactive after 30 days without new articles.', 'Inattivo dopo 30 giorni senza nuovi articoli.')), list);
     });
 
     const duration = seconds => Math.floor(seconds / 3600) + ' h ' + Math.floor(seconds / 60) % 60 + ' min ' + seconds % 60 + ' s';
     async function activityView(page, render) {
-        const data = await S.api('stats');
+        const months = await S.api('periods');
         const current = localClock(Date.now()).date;
-        const dates = [current, ...data.map(item => item.day)];
-        const periods = new Set(dates.flatMap(date => page === 'wrapped'
-            ? [date.slice(0, 7), date.slice(0, 4)]
-            : [date.slice(0, 7)]));
-        const options = [...periods].sort().reverse().map(key => [key, key]);
-        const period = select(Object.fromEntries(options), current.slice(0, 7));
-        const track = el('input', {type:'checkbox', checked:S.pref('tracking', false)});
-        track.onchange = () => S.toggleTracking(track.checked);
+        const periods = new Set([current.slice(0,7)]);
+        if (page === 'wrapped') periods.add(current.slice(0,4));
+        for (const day of months) {
+            periods.add(day.slice(0,7));
+            if (page === 'wrapped') periods.add(day.slice(0,4));
+        }
+        const period = select(Object.fromEntries([...periods].sort().reverse().map(key => [key, key])), current.slice(0,7));
+        const track = el('input', {type:'checkbox', checked:S.pref('tracking', false) === true});
+        track.onchange = () => { track.checked = S.toggleTracking(track.checked); };
         const result = stack();
-        function update() {
-            const selected = data.filter(item => item.day.startsWith(period.value));
-            result.replaceChildren(...selected.length ? render(selected, period.value, data)
+        async function update() {
+            const value = period.value;
+            const selected = await S.api('stats?period=' + encodeURIComponent(value));
+            if (value !== period.value) return;
+            result.replaceChildren(...selected.length ? render(selected, value)
                 : [el('p', {}, t('No recorded reading in this period.', 'Nessuna lettura registrata in questo periodo.'))]);
         }
-        period.onchange = update;
-        update();
+        period.onchange = () => update().catch(S.warn);
+        await update();
         S.show(title(page), row(label(t('Period', 'Periodo'), period), label(t('Record reading time','Registra il tempo di lettura'), track)), result);
     }
 
@@ -685,7 +756,7 @@
             }
             y += 28;
         }
-        const peak = Math.max(1, ...cells.map(cell => cell.seconds));
+        const peak = cells.reduce((max, cell) => Math.max(max, cell.seconds), 1);
         for (const {category,d,reading,seconds,x,y} of cells) {
             const description = category + ' · ' + month + '-' + String(d).padStart(2,'0') + ' · ' + duration(seconds);
             const cell = node('rect', {x,y,width:17,height:22,rx:3, fill:seconds ? 'currentColor' : 'var(--line)',
@@ -713,7 +784,7 @@
 
     S.register('heatmap', t('Reading heatmap','Mappa di lettura'), () => activityView('heatmap', heatmap));
 
-    function wrapped(items, period, history) {
+    function wrapped(items, period) {
         const grouped = groupBy(items, e => e.entry_id);
         const completed = Array.from(grouped.values()).filter(rows => rows.some(e => e.completed)).map(rows => rows[0]);
         const seconds = items.reduce((sum, e) => sum + e.seconds, 0);
@@ -726,8 +797,7 @@
         const topics = new Map();
         const keywords = new Map();
         const ignored = new Set('the this that with from into your about have what when come della delle degli alla alle questo questa sono anche nella nelle'.split(' '));
-        const previous = new Set(history.filter(e => e.day < period).map(e => e.feed_id));
-        const newSources = new Set(items.filter(e => !previous.has(e.feed_id)).map(e => e.feed_id));
+        const newSources = new Set(items.filter(e => !e.known).map(e => e.feed_id));
         const busiest = ranking(e => weekdays[new Date(e.day).getUTCDay()])[0];
         for (const rows of grouped.values()) {
             for (const tag of rows[0].tags || []) topics.set(tag, (topics.get(tag) || 0) + 1);
