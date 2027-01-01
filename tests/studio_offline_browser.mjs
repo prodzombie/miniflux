@@ -11,13 +11,13 @@ for (const name of ["service_worker", "studio", "studio_offline"]) {
 }
 const script = "let articleHTMLPolicy;\n" + assets.get("studio") + "\n" + assets.get("studio_offline") +
     '\n navigator.serviceWorker.register("/reader/worker.js", {scope: "/reader/"});';
-const notes = {one: {entry_id: 1, body: "First version", quote: "Article", tags: [], updated: "v1"}};
+const notes = {one: {entry_id: 1, body: "First version", quote: "Body", tags: [], updated: "v1"}};
 const receipts = new Map();
 let uid = 1;
 let dropResponse = false;
 let latest = 50;
 const entry = id => ({
-    id, title: "Article " + id, content: "<p>Body " + id + "</p><script>window.injected = true</script>",
+    id, title: "Article " + id, content: "<p>Body <em>" + id + "</em></p><script>window.injected = true</script>",
     status: "unread", starred: false, published: new Date(id * 1000).toISOString(), revision: String(id),
 });
 
@@ -30,6 +30,7 @@ async function serve(req, res) {
     };
     const json = body => send("application/json", JSON.stringify(body));
     const html = body => send("text/html", '<!doctype html><html lang="en">' + body + "</html>");
+    if (path === "healthcheck") return send("text/plain", "OK");
     if (path === "worker.js") return send("text/javascript", assets.get("service_worker"));
     if (path === "app.js") return send("text/javascript", script);
     if (path === "offline-reader.js") return send("text/javascript", assets.get("studio_offline"));
@@ -125,6 +126,25 @@ try {
     await page.goto(base + "offline?session=active");
     await button("Article 52").waitFor();
     assert.deepEqual(await page.locator("section button").allTextContents(), ["Article 52", "Article 51"]);
+    await button("Article 52").click();
+    const selectPassage = () => page.locator("article p").evaluate(p => getSelection().selectAllChildren(p));
+    await selectPassage();
+    await button("Highlight").waitFor();
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await button("Add note").waitFor({state: "hidden"});
+    await selectPassage();
+    await button("Add note").click();
+    await page.locator("textarea").fill("Discard this draft");
+    await button("Cancel").click();
+    assert.equal(await button("Edit").count(), 0);
+    await selectPassage();
+    await button("Highlight").click();
+    await page.getByText("Highlight saved").waitFor();
+    assert.equal(await page.locator("textarea").count(), 0);
+    assert.equal((await page.locator("article mark").allTextContents()).join(""), "Body 52");
+    await page.goto(base + "unread/entry/52");
+    await page.locator("article mark").first().waitFor();
+    assert.equal((await page.locator("article mark").allTextContents()).join(""), "Body 52");
     await button("Offline library").click();
     await button("Article 1").click();
     await button("Edit").click();
@@ -133,20 +153,21 @@ try {
     await page.getByText("Offline edit", {exact: true}).waitFor();
     await button("Edit").click();
     await page.locator("textarea").fill("Final offline edit");
-    await button("Save note").click();
-    await page.getByText("Final offline edit").waitFor();
     assert.equal(await page.evaluate(() => window.injected), undefined);
-
     notes.one = {...notes.one, body: "Other device", updated: "v2"};
     dropResponse = true;
     await context.setOffline(false);
+    await page.getByText("Back online. Save or cancel this note to sync.").waitFor();
+    assert.equal(await page.locator("textarea").inputValue(), "Final offline edit");
+    await button("Save note").click();
     await page.waitForURL(base + "unread");
     await page.waitForFunction(() => window.Studio?.uid === 1);
     await openLibrary();
     await button("Sync now").click();
     await page.getByText(/0 pending changes/).waitFor();
-    assert.deepEqual(Object.values(notes).map(note => note.body), ["Other device", "Final offline edit"]);
-    assert.equal(receipts.size, 2);
+    assert.deepEqual(Object.values(notes).map(note => note.body), ["Other device", "", "Final offline edit"]);
+    assert.equal(Object.values(notes).find(note => note.entry_id === 52).quote, "Body 52");
+    assert.equal(receipts.size, 3);
 
     uid = 2;
     await page.goto(base + "unread");

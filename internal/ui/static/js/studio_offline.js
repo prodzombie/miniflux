@@ -604,6 +604,79 @@
         scrollTo(0, 0);
     }
 
+    let reconnectPending = false;
+
+    async function reconnect() {
+        try {
+            const response = await fetch(base + "/healthcheck", {cache: "no-store", credentials: "omit", redirect: "error"});
+            if (!response.ok || (await response.text()).trim() !== "OK" || !navigator.onLine) return;
+        } catch {
+            return;
+        }
+        if (document.querySelector("main textarea")) {
+            reconnectPending = true;
+            document.querySelector("main [role=status]").textContent = t(
+                "Back online. Save or cancel this note to sync.",
+                "Connessione ripristinata. Salva o annulla la nota per sincronizzare."
+            );
+            return;
+        }
+        location.assign(base + "/unread");
+    }
+
+    function locatePassage(text, note) {
+        const {quote, prefix = "", suffix = "", start = 0} = note;
+        if (!quote) return -1;
+        let best = -1;
+        let score = -Infinity;
+        for (let index = text.indexOf(quote); index !== -1; index = text.indexOf(quote, index + 1)) {
+            const end = index + quote.length;
+            const before = !!prefix && text.slice(Math.max(0, index - prefix.length), index) === prefix;
+            const after = !!suffix && text.slice(end, end + suffix.length) === suffix;
+            const candidate = Number(before) + Number(after) - Math.abs(index - start) / (text.length + 1);
+            if (candidate > score) {
+                best = index;
+                score = candidate;
+            }
+        }
+        return best;
+    }
+
+    function paintHighlights(article, notes) {
+        const marks = article.querySelectorAll("mark[data-offline-note]");
+        for (const mark of marks) mark.replaceWith(...mark.childNodes);
+        if (marks.length) article.normalize();
+        const missing = new Set();
+        if (!notes.length) return missing;
+        const text = article.textContent;
+        for (const {key, value} of notes) {
+            const start = locatePassage(text, value);
+            if (start < 0) {
+                missing.add(key);
+                continue;
+            }
+            const end = start + value.quote.length;
+            const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            let offset = 0;
+            for (const node of nodes) {
+                if (offset >= end) break;
+                const next = offset + node.length;
+                if (next > start) {
+                    const range = document.createRange();
+                    range.setStart(node, Math.max(0, start - offset));
+                    range.setEnd(node, Math.min(node.length, end - offset));
+                    const mark = el("mark");
+                    mark.dataset.offlineNote = key;
+                    range.surroundContents(mark);
+                }
+                offset = next;
+            }
+        }
+        return missing;
+    }
+
     function shellReader(entry, documents, main, back) {
         const article = articleContent(entry);
         const notes = documents.filter(doc => doc.kind === "note" && doc.value.entry_id === entry.id);
@@ -622,44 +695,117 @@
         labels();
 
         const editor = el("section");
+        editor.hidden = true;
         const list = el("div");
+        const feedback = el("div");
+        feedback.setAttribute("role", "status");
+
+        function guardDraft(event) {
+            if (editor.hidden) return;
+            const field = editor.querySelector("textarea");
+            const tags = editor.querySelector("input");
+            if (field.readOnly || field.value !== field.defaultValue || tags.value !== tags.defaultValue) {
+                event.preventDefault();
+                event.returnValue = true;
+            }
+        }
+
+        function closeEditor() {
+            window.removeEventListener("beforeunload", guardDraft);
+            editor.replaceChildren();
+            editor.hidden = true;
+            list.inert = false;
+            if (reconnectPending && navigator.onLine) reconnect();
+            else feedback.textContent = "";
+        }
+
+        async function saveNote(key, note, body = "", tags = []) {
+            const updated = new Date(Math.max(Date.now(), (Date.parse(note.updated) || 0) + 1)).toISOString();
+            const value = {...note, body, tags, updated};
+            await enqueue("put", {kind: "note", key, value, expected_note_updated: note.updated || ""});
+            const previous = notes.find(doc => doc.key === key);
+            if (previous) previous.value = value;
+            else notes.push({key, value});
+            showNotes();
+        }
+
         function edit(key, note) {
+            if (!editor.hidden) return;
+            list.inert = true;
             const field = el("textarea");
             field.rows = 5;
-            field.value = note.body;
+            field.defaultValue = note.body || "";
             const tags = el("input");
-            tags.value = note.tags.join(", ");
+            tags.defaultValue = (note.tags || []).join(", ");
             const save = btn(t("Save note", "Salva nota"), async () => {
-                const updated = new Date(Math.max(Date.now(), (Date.parse(note.updated) || 0) + 1)).toISOString();
-                const value = {...note, body: field.value, tags: tags.value.split(",").map(tag => tag.trim()).filter(Boolean), updated};
-                await enqueue("put", {kind: "note", key, value, expected_note_updated: note.updated || ""});
-                const index = notes.findIndex(doc => doc.key === key);
-                if (index < 0) notes.push({key, value});
-                else notes[index].value = value;
-                editor.replaceChildren();
-                showNotes();
-                list.querySelectorAll("button")[2 * Math.max(0, index)]?.focus();
+                cancel.disabled = field.readOnly = tags.readOnly = true;
+                try {
+                    await saveNote(key, note, field.value, [...new Set(tags.value.split(",").map(tag => tag.trim().replace(/^#+/, "")).filter(Boolean))]);
+                    closeEditor();
+                    list.querySelectorAll("button")[2 * notes.findIndex(doc => doc.key === key)]?.focus();
+                } finally {
+                    cancel.disabled = field.readOnly = tags.readOnly = false;
+                }
             });
-            editor.replaceChildren(el("blockquote", note.quote), el("label", "Markdown", field), el("label", "Tag", tags), save);
+            const cancel = btn(t("Cancel", "Annulla"), () => {
+                closeEditor();
+                article.focus({preventScroll: true});
+            });
+            window.addEventListener("beforeunload", guardDraft);
+            editor.hidden = false;
+            feedback.textContent = "";
+            editor.replaceChildren(el("blockquote", note.quote), el("label", "Markdown", field), el("label", "Tag", tags), save, cancel);
             editor.scrollIntoView();
             field.focus();
         }
+
         function showNotes() {
-            list.replaceChildren(...notes.map(({key, value}) => el("section", el("blockquote", value.quote), el("p", value.body),
-                el("small", value.tags.join(", ")), btn(t("Edit", "Modifica"), () => edit(key, value)),
-                btn(t("Delete", "Elimina"), async () => {
+            const missing = paintHighlights(article, notes);
+            list.replaceChildren(...notes.map(({key, value}) => {
+                const item = el("section", el("blockquote", value.quote), el("p", value.body), el("small", value.tags.join(", ")));
+                if (missing.has(key)) item.append(el("p", t("Passage missing from current article", "Passaggio assente nell’articolo attuale")));
+                item.append(btn(t("Edit", "Modifica"), () => edit(key, value)), btn(t("Delete", "Elimina"), async () => {
                     if (!confirm(t("Delete this note?", "Eliminare questa nota?"))) return;
                     await enqueue("remove", {kind: "note", key, expected_note_updated: value.updated || ""});
                     notes.splice(notes.findIndex(doc => doc.key === key), 1);
                     showNotes();
-                    list.querySelector("button")?.focus();
-                }))));
+                    (list.querySelector("button") || article).focus();
+                }));
+                return item;
+            }));
         }
+        article.tabIndex = -1;
         showNotes();
+
         let selected;
-        const add = btn(t("Highlight", "Evidenzia"), () => {
-            if (!selected) return;
-            const range = selected;
+        function takeSelection() {
+            const note = selected;
+            selected = undefined;
+            actions.hidden = true;
+            getSelection()?.removeAllRanges();
+            return note;
+        }
+
+        const actions = el("div", btn(t("Highlight", "Evidenzia"), async () => {
+            const note = takeSelection();
+            if (!note) return;
+            await saveNote(uuid(), note);
+            feedback.textContent = t("Highlight saved", "Evidenziazione salvata");
+            article.focus({preventScroll: true});
+        }), btn(t("Add note", "Aggiungi nota"), () => {
+            const note = takeSelection();
+            if (note) edit(uuid(), note);
+        }));
+        actions.className = "highlight";
+        actions.hidden = true;
+        actions.addEventListener("pointerdown", event => event.preventDefault());
+        function select() {
+            selected = undefined;
+            actions.hidden = true;
+            const selection = getSelection();
+            if (!selection?.rangeCount || selection.isCollapsed || !selection.toString().trim() || !editor.hidden) return;
+            const range = selection.getRangeAt(0);
+            if (!article.contains(range.commonAncestorContainer)) return;
             const before = document.createRange();
             before.selectNodeContents(article);
             before.setEnd(range.startContainer, range.startOffset);
@@ -667,24 +813,11 @@
             const quote = range.toString();
             const text = article.textContent;
             const end = start + quote.length;
-            edit(uuid(), {entry_id: entry.id, title: entry.title, url: entry.url, start, quote,
-                prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64), body: "", tags: []});
-            getSelection()?.removeAllRanges();
-            selected = undefined;
-            add.hidden = true;
-        });
-        add.hidden = true;
-        add.className = "highlight";
-        const select = () => {
-            const selection = getSelection();
-            if (selection?.rangeCount && !selection.isCollapsed && selection.toString().trim() &&
-                article.contains(selection.getRangeAt(0).commonAncestorContainer)) {
-                selected = selection.getRangeAt(0).cloneRange();
-            }
-            add.hidden = !selected;
-        };
+            selected = {entry_id: entry.id, title: entry.title, url: entry.url, start, quote,
+                prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64), body: "", tags: []};
+            actions.hidden = false;
+        }
         document.addEventListener("selectionchange", select);
-        add.addEventListener("pointerdown", event => event.preventDefault());
         const paragraphs = Array.from(article.querySelectorAll("p"));
         let timer;
         const saveProgress = () => {
@@ -700,15 +833,20 @@
         }
         function clean() {
             window.removeEventListener("pagehide", leave);
+            window.removeEventListener("beforeunload", guardDraft);
             document.removeEventListener("selectionchange", select);
             window.removeEventListener("scroll", scroll);
             clearTimeout(timer);
         }
         showPage(main, btn(title, async () => {
+            if (!editor.hidden) {
+                editor.querySelector("textarea").focus();
+                return;
+            }
             clean();
             await saveProgress();
             await back();
-        }), el("h1", entry.title), status, star, add, article, editor, list);
+        }), el("h1", entry.title), status, star, article, actions, feedback, editor, list);
         if (progress?.percent > 0 && progress.percent < 100) {
             const p = paragraphs[progress.paragraph];
             if (p && p.textContent.trim().startsWith(progress.excerpt)) p.scrollIntoView();
@@ -772,7 +910,7 @@
             showPage(main, el("h1", title), refresh, el("p", queue.length + " " + t("pending changes", "modifiche in attesa")), ...collections, ...rows);
         }
         await home(true);
-        window.addEventListener("online", () => location.assign(base + "/unread"));
+        window.addEventListener("online", reconnect);
     }
 
     if (S) {
