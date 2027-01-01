@@ -157,6 +157,28 @@ fi
 check offline-browser node tests/studio_offline_browser.mjs
 check browsers env "STUDIO_ARTIFACTS=$artifacts" "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
 check epub epubcheck "$artifacts/edition.epub"
+pg <<'SQL'
+INSERT INTO users (username,password,theme,timezone,language)
+SELECT 'search-'||engine,password,theme,timezone,language FROM users
+CROSS JOIN unnest(ARRAY['chromium','webkit']) engine WHERE username='studio';
+INSERT INTO categories (user_id,title)
+SELECT id,'Search fixtures' FROM users WHERE username IN ('search-chromium','search-webkit');
+INSERT INTO feeds (user_id,category_id,feed_url,site_url,title,disabled,hide_globally)
+SELECT user_id,id,'https://example.invalid/'||source,'https://example.invalid',source,true,source='Hidden'
+FROM categories CROSS JOIN unnest(ARRAY['Visible','Hidden']) source WHERE title='Search fixtures';
+INSERT INTO entries (user_id,feed_id,hash,title,url,published_at,changed_at,content,author,tags,reading_time,language,comments_url,status,document_vectors)
+SELECT user_id,id,n::text,headline,'https://example.invalid/'||n,now()-n*interval '1 month',now()-n*interval '1 day',
+    body,'Ada',ARRAY[]::text[],1,'en','',CASE WHEN n>=8 THEN 'unread' ELSE 'read' END::entry_status,
+    setweight(to_tsvector(headline),'A') || setweight(to_tsvector(body),'B')
+FROM feeds CROSS JOIN generate_series(1,9) n
+CROSS JOIN LATERAL (SELECT CASE WHEN n=9 THEN 'Lighthouse journal' ELSE title||' article '||n END AS headline,
+    CASE WHEN n=8 THEN '<p>'||repeat('coast ',750)||'lighthouse by the sea</p>' ELSE '<p>Field notes</p>' END AS body) fixture
+WHERE title='Visible' OR (title='Hidden' AND n=1);
+INSERT INTO studio_docs(user_id,kind,key,data)
+SELECT user_id,'snooze',id::text,jsonb_build_object('until',now()+interval '1 day')
+FROM entries WHERE title='Visible article 1';
+SQL
+check search-browser env "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/search-browser.mjs
 for size in 1000 10000 100000; do
     pg -v volume="$size" -f - < tests/studio-benchmark.sql > "$artifacts/bench-$size.log"
 done

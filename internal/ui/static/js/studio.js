@@ -36,7 +36,7 @@
         if (action) feedback.append(button(label,action));
         (panel.open ? panel : document.body).append(feedback);
         feedback.hidden = false;
-        timer = setTimeout(() => {feedback.hidden = true;}, action ? 6000 : 3200);
+        timer = setTimeout(() => {feedback.hidden = true;}, action ? S.undoDuration : 3200);
     }
     const warn = err => toast(err.message || t("Try again","Riprova"));
     const button = (label,fn) => el("button",{type:"button",onClick:async e => {
@@ -243,6 +243,7 @@
         setTimeout(() => URL.revokeObjectURL(href),30000);
     }
     const S = window.Studio = {el,t,button,toast,pages,tools,panel,uid,base,uuid,pref,prefer,api,load,all,get,read,download,show,query,warn,
+        undoDuration:6000,
         refresh:()=>{S.invalidate();return load();},
         id:Number(document.querySelector(".entry[data-id]")?.dataset.id || 0),
         article:document.querySelector(".entry-content"),timezone:body.studioZone || "UTC",entries:[],feeds:[],

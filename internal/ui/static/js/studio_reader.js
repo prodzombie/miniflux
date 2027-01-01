@@ -114,6 +114,7 @@
     }
 
     let lastSwipe;
+    let unreadRefresh;
     async function undoSwipe() {
         const undo = lastSwipe;
         if (!undo) return S.toast(t("Nothing to undo", "Nessuna azione da annullare"));
@@ -146,9 +147,11 @@
         try {
             if (action === "status") {
                 const next = status === "read" ? "unread" : "read";
+                clearTimeout(unreadRefresh);
                 await S.set(id, {status: next});
                 setReadStatusButtonState(control, next);
                 element.classList.replace("item-status-" + status, "item-status-" + next);
+                element.classList.toggle("pending-read", swipe && next === "read" && unreadListNeedsRefresh());
                 const delta = next === "read" ? -1 : 1;
                 updateUnreadCounterValue(delta, delta);
             } else {
@@ -171,6 +174,11 @@
             }
         } finally {
             control.disabled = false;
+            if (action === "status" && unreadListNeedsRefresh()) {
+                unreadRefresh = setTimeout(() => {
+                    if (navigator.onLine && unreadListNeedsRefresh()) window.location.reload();
+                }, swipe ? S.undoDuration : 0);
+            }
         }
     }
 

@@ -249,7 +249,7 @@ h3 { font-size: 1.0625rem; }
 .pagination .disabled { display: none; }
 .disabled, :disabled { opacity: .5; cursor: default; }
 .item.current-item { outline: 2px solid var(--ink); outline-offset: 4px; }
-.hide-read-items .item-status-read:not(.current-item) { display: none; }
+.hide-read-items .item-status-read:not(.current-item, .pending-read) { display: none; }
 .entry-swipe { touch-action: pan-y pinch-zoom; transition: transform 0s ease-out; }
 .entry-swipe:has(.actions-menu[open]) { touch-action: auto; }
 .search-input-row { display: flex; gap: 12px; align-items: center; }

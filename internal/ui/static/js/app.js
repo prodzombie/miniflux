@@ -121,6 +121,12 @@ function isListView() {
     return document.querySelector(".items") !== null;
 }
 
+function unreadListNeedsRefresh() {
+    if (!document.querySelector(".unread-hero .unread-counter")) return false;
+    const hasUnread = document.querySelector(".items .item-status-unread") !== null;
+    return document.querySelector("[data-recent-history]") ? hasUnread : !hasUnread;
+}
+
 /**
  * Check if the current view is an entry view.
  *
@@ -616,7 +622,7 @@ function toggleEntryStatus(element, toasting) {
 
         element.classList.replace(`item-status-${currentStatus}`, `item-status-${newStatus}`);
 
-        if (isListView() && getVisibleEntries().length === 0) {
+        if (unreadListNeedsRefresh() || (isListView() && getVisibleEntries().length === 0)) {
             window.location.reload();
         }
     }, () => {
@@ -825,7 +831,9 @@ function openOriginalLinkFromListView() {
     // Mark as read if currently unread
     if (currentItem.classList.replace("item-status-unread", "item-status-read")) {
         const entryID = parseInt(currentItem.dataset.id, 10);
-        updateEntriesStatus([entryID], "read");
+        updateEntriesStatus([entryID], "read", () => {
+            if (unreadListNeedsRefresh()) window.location.reload();
+        });
     }
 }
 
