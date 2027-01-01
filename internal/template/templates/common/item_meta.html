@@ -14,7 +14,8 @@
         </li>
         {{ if and .user.ShowReadingTime (gt .entry.ReadingTime 0) -}}
         <li class="item-meta-info-reading-time">
-            <span>{{ plural "entry.estimated_reading_time" .entry.ReadingTime .entry.ReadingTime }}</span>
+            <span class="short-time">{{ .entry.ReadingTime }} min</span>
+            <span class="full-time">{{ plural "entry.estimated_reading_time" .entry.ReadingTime .entry.ReadingTime }}</span>
         </li>
         {{ end -}}
     </ul>

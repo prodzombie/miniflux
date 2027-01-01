@@ -476,7 +476,7 @@
             return;
         }
         const list = el("div",{class:"items"});
-        const search = el("input",{type:"search",placeholder:labels.search,value:params.get("q") || ""});
+        const search = el("input",{type:"search",placeholder:labels.search,value:main.querySelector("input[type=search]")?.value ?? params.get("q") ?? ""});
         function filter() {
             const rows = [...entries.values()].sort((a,b) => Date.parse(b.published)-Date.parse(a.published));
             list.replaceChildren();
@@ -485,8 +485,15 @@
                 if (view==="starred" ? !e.starred : view==="search" ?
                     ![e.title,e.feed].join(" ").toLowerCase().includes(search.value.toLowerCase()) :
                     e.hidden || e.status!=="unread") continue;
-                list.append(el("article",{class:"entry-item item","data-id":e.id},el("small",{},e.feed),
-                    el("h2",{class:"item-title"},el("a",{href:entryURL(e.id)},e.title))));
+                const star = button("",() => setState(item,{starred:!describe(item).starred}));
+                star.className = "item-meta-icons-star";
+                star.dataset.toggleStarred = "true";
+                const info = el("small",{class:"item-meta-info-title"},[e.feed,e.minutes ? e.minutes+" min" : null].filter(Boolean).join(" · "));
+                const item = el("article",{class:"entry-item item","data-id":e.id},
+                    el("div",{class:"item-meta"},info,star),
+                    el("header",{class:"item-header"},el("h2",{class:"item-title"},el("a",{href:entryURL(e.id)},e.title))));
+                reflect(item,e);
+                list.append(item);
             }
             if (!list.children.length) list.append(el("p",{},t("No articles on this device","Nessun articolo sul dispositivo")));
         }

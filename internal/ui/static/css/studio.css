@@ -64,6 +64,7 @@
 .passages small, .resume small, .next-article small { color: var(--muted); }
 .passages { margin-block: 1rem; }
 body[data-offline-base] main { padding-block: calc(1rem + var(--top-inset)) calc(2rem + var(--bar-bottom)); }
+body[data-offline-base] .item-meta { justify-content: space-between; }
 body[data-offline-base] main > h1 { margin-bottom: 1rem; }
 .resume-block:not(:empty) { padding-top: 1rem; }
 .resume, .next-article {

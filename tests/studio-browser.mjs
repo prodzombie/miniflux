@@ -64,6 +64,8 @@ for (const engine of [chromium,webkit]) {
         await page.evaluate(()=>{window.dispatchEvent(new Event("touchmove"));window.scrollTo(0,1600);});
         await eventually(async()=> (await Studio.documents()).some(d=>d.kind==="progress" && d.value.percent>0 && d.value.percent<100));
         await page.goto(base+"/unread");
+        await page.locator(".resume").first().waitFor();
+        await shot("resume");
         await page.locator(".resume").first().click();
         await page.waitForFunction(()=>scrollY>1000);
         await page.locator(".reader-bar [aria-label=Bookmarks]").click();
