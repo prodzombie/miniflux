@@ -54,6 +54,25 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	recentHistory := false
+	if countUnread == 0 {
+		entries, err = h.store.NewEntryQueryBuilder(user.ID).
+			WithStatuses(model.EntryStatusRead).
+			WithSorting("changed_at", "DESC").
+			WithSorting("published_at", "DESC").
+			WithSorting("id", "DESC").
+			WithLimit(5).
+			WithGloballyVisible().
+			WithStudioVisibility().
+			WithContentPreview().
+			GetEntries()
+		if err != nil {
+			response.HTMLServerError(w, r, err)
+			return
+		}
+		recentHistory = len(entries) > 0
+	}
+
 	categories, err := h.store.Categories(user.ID)
 	if err != nil {
 		response.HTMLServerError(w, r, err)
@@ -63,6 +82,7 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 	view := view.New(h.tpl, r)
 	view.Set("categories", categories)
 	view.Set("entries", entries)
+	view.Set("recentHistory", recentHistory)
 	view.Set("pagination", getPagination(h.routePath("/unread"), countUnread, offset, user.EntriesPerPage))
 	view.Set("menu", "unread")
 	view.Set("user", user)

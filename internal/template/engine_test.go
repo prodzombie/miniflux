@@ -166,3 +166,40 @@ func TestUnreadCategoryNavigation(t *testing.T) {
 		})
 	}
 }
+
+func TestRecentHistoryOnEmptyUnreadPage(t *testing.T) {
+	engine := NewEngine("")
+	engine.ParseTemplates()
+	entry := model.NewEntry()
+	entry.ID = 42
+	entry.Title = "A headline"
+	data := map[string]any{
+		"user":          &model.User{},
+		"entries":       model.Entries{entry},
+		"categories":    model.Categories{},
+		"countUnread":   0,
+		"recentHistory": true,
+		"menu":          "unread",
+		"language":      "en_US",
+	}
+	var output bytes.Buffer
+	if err := engine.templates["unread_entries.html"].ExecuteTemplate(&output, "page_header", data); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.templates["unread_entries.html"].ExecuteTemplate(&output, "content", data); err != nil {
+		t.Fatal(err)
+	}
+	rendered := output.String()
+	for _, want := range []string{
+		`data-recent-history`,
+		`href="/history/entry/42"`,
+		`href="/unread" aria-current="page"`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("Missing %q in %s", want, rendered)
+		}
+	}
+	if strings.Contains(rendered, "hide-read-items") || strings.Contains(rendered, "markPageAsRead") || strings.Contains(rendered, "pagination") {
+		t.Errorf("Recent history should not have unread controls or pagination: %s", rendered)
+	}
+}

@@ -4,8 +4,13 @@
 <section class="page-header article-list-header" aria-labelledby="page-header-title">
     {{ template "unread_hero" . }}
     <div class="article-list-heading">
-        <h2>{{ t "menu.feed_entries" }}</h2>
-        {{ if .entries }}
+        {{ if .recentHistory }}
+            <h2>{{ t "page.recently_read" }}</h2>
+            <a class="page-link" href="{{ routePath "/history" }}">{{ t "page.view_full_history" }}</a>
+        {{ else }}
+            <h2>{{ t "menu.feed_entries" }}</h2>
+        {{ end }}
+        {{ if and .entries (not .recentHistory) }}
             <details class="actions-menu">
                 <summary aria-label="{{ t "menu.title" }}">···</summary>
                 <ul>
@@ -40,6 +45,10 @@
 {{ define "content"}}
 {{ if not .entries }}
     <p role="alert" class="alert">{{ t "alert.no_unread_entry" }}</p>
+{{ else if .recentHistory }}
+    <section data-recent-history>
+        {{ template "entry_list" (dict "page" $ "entries" .entries "user" .user "hasSaveEntry" .hasSaveEntry "menu" "history" "recentHistory" true) }}
+    </section>
 {{ else }}
     <div class="pagination-top">
         {{ template "pagination" .pagination -}}
@@ -71,5 +80,9 @@
 {{ end }}
 
 {{ define "entry_url" -}}
+{{- if .page.recentHistory -}}
+{{ routePath "/history/entry/%d" .entry.ID }}
+{{- else -}}
 {{ routePath "/unread/entry/%d" .entry.ID }}
+{{- end -}}
 {{- end }}
