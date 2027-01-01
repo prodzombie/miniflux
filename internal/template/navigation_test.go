@@ -44,7 +44,6 @@ func TestNavigation(t *testing.T) {
 		".account form[action='/rss/logout'][method=post] input[name=csrf][value=form_token]",
 		".primary-nav:not([hidden]) a[aria-current=page][href='/rss/unread']",
 		"[data-page=feeds] .feed-errors",
-		".unread-categories a[aria-current=page]",
 		".unread-hero .unread-counter",
 	} {
 		if list.Find(selector).Length() != 1 {
@@ -54,7 +53,7 @@ func TestNavigation(t *testing.T) {
 	if got := list.Find(".primary-nav a").Length(); got != 4 {
 		t.Errorf("expected 4 destinations, got %d", got)
 	}
-	if list.Find("[data-action=markPageAsRead]").Length() != 0 {
+	if list.Find(".unread-categories, [data-action=markPageAsRead]").Length() != 0 {
 		t.Error("empty list has actions")
 	}
 	for _, page := range []string{"unread", "starred", "feeds", "search", "history", "categories", "settings"} {
@@ -65,6 +64,29 @@ func TestNavigation(t *testing.T) {
 	if !strings.Contains(list.Find(".unread-hero").Text(), "Da leggere") {
 		t.Error("missing Italian heading")
 	}
+	data["countUnread"] = 1
+	categories := model.Categories{{ID: 1, Title: "Tutti"}, {ID: 2, Title: "News"}}
+	data["categories"] = categories
+	data["showOnlyUnreadEntries"] = true
+	for _, test := range []struct {
+		view, selected string
+		category       *model.Category
+	}{
+		{"unread_entries", "/rss/unread", nil},
+		{"category_entries", "/rss/category/1/entries", &categories[0]},
+		{"category_entries", "/rss/category/2/entries", &categories[1]},
+	} {
+		data["category"] = test.category
+		filters := render(test.view).Find(".unread-categories")
+		if filters.Find("a").Length() != 2 || strings.Count(filters.Text(), "Tutti") != 1 || !strings.Contains(filters.Text(), "News") {
+			t.Errorf("unexpected filters on %s: %s", test.selected, filters.Text())
+		}
+		if got := filters.Find("a[aria-current=page]").AttrOr("href", ""); got != test.selected {
+			t.Errorf("selected %q, want %q", got, test.selected)
+		}
+	}
+	delete(data, "category")
+	delete(data, "showOnlyUnreadEntries")
 	data["menu"] = "feeds"
 	feeds := render("feeds")
 	if feeds.Find(".feed-list-title a[href='/rss/subscribe']").Length() != 1 ||

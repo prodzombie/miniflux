@@ -17,6 +17,7 @@ for (const engine of [chromium, webkit]) {
         await page.fill("input[name=password]", password);
         await page.press("input[name=password]", "Enter");
         await page.locator(".primary-nav [data-page=bookmarks]").waitFor();
+        await page.waitForFunction(() => window.Studio?.pref("lastDownload", 0) > 0);
 
         const search = base + "/search?q=lighthouse&unread=1";
         await page.goto(search);
@@ -37,6 +38,9 @@ for (const engine of [chromium, webkit]) {
         await page.goto(base + "/unread?offset=60");
         const recent = page.locator("[data-recent-history]");
         await recent.waitFor();
+        const filters = page.locator(".unread-categories");
+        assert.equal(await filters.count(), 0);
+        assert.ok((await page.locator(".unread-hero").boundingBox()).y < (await page.locator(".article-list-heading").boundingBox()).y);
         assert.equal(await page.locator(".unread-counter").innerText(), "0");
         assert.deepEqual((await titles.allTextContents()).map(s => s.trim()), [
             "Visible article 8", "Lighthouse journal", "Visible article 1", "Visible article 2", "Visible article 3",
@@ -53,6 +57,7 @@ for (const engine of [chromium, webkit]) {
             await item.locator("summary").click();
             await item.locator("[data-toggle-status]").click();
             await unread.waitFor();
+            await filters.waitFor();
         }
         await restore();
         await page.keyboard.press("j");

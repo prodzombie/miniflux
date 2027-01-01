@@ -8,13 +8,18 @@
     {{ end }}
     {{ t "page.unread.title" }}
 </h1>
+{{ if or .category .countUnread }}
+{{ $all := t "menu.all" }}
 <nav class="unread-categories" aria-label="{{ t "menu.categories" }}">
-    <a href="{{ routePath "/unread" }}" {{ if not .category }}aria-current="page"{{ end }}>{{ t "menu.all" }}</a>
+    {{ if not (and .category (equalFold .category.Title $all)) }}
+    <a href="{{ routePath "/unread" }}" {{ if not .category }}aria-current="page"{{ end }}>{{ $all }}</a>
+    {{ end }}
     {{ range .categories }}
         {{ $active := and $.category (eq $.category.ID .ID) }}
-        {{ if or $active (not .HideGlobally) }}
+        {{ if or $active (and (not .HideGlobally) (not (equalFold .Title $all))) }}
             <a href="{{ routePath "/category/%d/entries" .ID }}" dir="auto" {{ if $active }}aria-current="page"{{ end }}>{{ .Title }}</a>
         {{ end }}
     {{ end }}
 </nav>
+{{ end }}
 {{ end }}

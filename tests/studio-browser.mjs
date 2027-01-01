@@ -37,6 +37,7 @@ for (const engine of [chromium,webkit]) {
         await page.locator(".primary-nav [data-page=bookmarks]").waitFor();
         await idle();
         await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+        assert.deepEqual(await page.locator(".unread-categories a").allInnerTexts(),["All","Studio fixtures"]);
         await shot("home");
         await page.locator(".account summary").click();
         await page.locator("[data-statistics]").click();

@@ -40,6 +40,7 @@ func (f *funcMap) Map() template.FuncMap {
 	}
 	return template.FuncMap{
 		"contains":         strings.Contains,
+		"equalFold":        strings.EqualFold,
 		"startsWith":       strings.HasPrefix,
 		"formatFileSize":   formatFileSize,
 		"dict":             dict,

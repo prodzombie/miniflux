@@ -176,7 +176,7 @@ func TestRecentHistoryOnEmptyUnreadPage(t *testing.T) {
 	data := map[string]any{
 		"user":          &model.User{},
 		"entries":       model.Entries{entry},
-		"categories":    model.Categories{},
+		"categories":    model.Categories{{ID: 1, Title: "All"}},
 		"countUnread":   0,
 		"recentHistory": true,
 		"menu":          "unread",
@@ -193,13 +193,16 @@ func TestRecentHistoryOnEmptyUnreadPage(t *testing.T) {
 	for _, want := range []string{
 		`data-recent-history`,
 		`href="/history/entry/42"`,
-		`href="/unread" aria-current="page"`,
+		`href="/history"`,
+		`class="unread-counter">0`,
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("Missing %q in %s", want, rendered)
 		}
 	}
-	if strings.Contains(rendered, "hide-read-items") || strings.Contains(rendered, "markPageAsRead") || strings.Contains(rendered, "pagination") {
-		t.Errorf("Recent history should not have unread controls or pagination: %s", rendered)
+	for _, unwanted := range []string{"unread-categories", "hide-read-items", "markPageAsRead", "pagination"} {
+		if strings.Contains(rendered, unwanted) {
+			t.Errorf("Unexpected %q in recent history", unwanted)
+		}
 	}
 }
