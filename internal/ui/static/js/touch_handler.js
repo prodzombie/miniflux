@@ -90,7 +90,7 @@ class TouchHandler {
 
     onContentTouchStart(event) {
         this.reset();
-        if (event.target.closest("pre, table, a, button, audio, video, [data-sr-note]") || event.touches?.length !== 1) {
+        if (event.target.closest("pre, table, a, button, audio, video, [data-reader-link]") || event.touches?.length !== 1) {
             return;
         }
 
@@ -130,29 +130,6 @@ class TouchHandler {
         this.reset();
     }
 
-    onTapEnd(event) {
-        if (event.target.closest("pre, table, a, button, audio, video, [data-sr-note]") ||
-            event.touches?.length !== 0 || window.getSelection()?.toString()) return this.reset();
-
-        const now = Date.now();
-
-        if (this.touch.start.x !== -1 && now - this.touch.time <= 200) {
-            const innerWidthHalf = window.innerWidth / 2;
-
-            if (this.touch.start.x >= innerWidthHalf && event.changedTouches[0].clientX >= innerWidthHalf) {
-                goToPage("next");
-            } else if (this.touch.start.x < innerWidthHalf && event.changedTouches[0].clientX < innerWidthHalf) {
-                goToPage("previous");
-            }
-
-            this.reset();
-        } else {
-            this.reset();
-            this.touch.start.x = event.changedTouches[0].clientX;
-            this.touch.time = now;
-        }
-    }
-
     listen() {
         const eventListenerOptions = { passive: true };
 
@@ -165,11 +142,7 @@ class TouchHandler {
 
         const element = document.querySelector(".entry-content");
         if (element) {
-            if (element.classList.contains("gesture-nav-tap")) {
-                element.addEventListener("touchend", (e) => this.onTapEnd(e), eventListenerOptions);
-                element.addEventListener("touchmove", () => this.reset(), eventListenerOptions);
-                element.addEventListener("touchcancel", () => this.reset(), eventListenerOptions);
-            } else if (element.classList.contains("gesture-nav-swipe")) {
+            if (element.classList.contains("gesture-nav-swipe")) {
                 element.addEventListener("touchstart", (e) => this.onContentTouchStart(e), eventListenerOptions);
                 element.addEventListener("touchmove", (e) => this.onContentTouchMove(e), eventListenerOptions);
                 element.addEventListener("touchend", (e) => this.onContentTouchEnd(e), eventListenerOptions);

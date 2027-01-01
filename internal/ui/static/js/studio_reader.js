@@ -65,248 +65,32 @@
         return tokens;
     }
 
-    function locateQuote(text, anchor) {
-        if (!anchor.quote) return -1;
-        const prefix = anchor.prefix || "";
-        const suffix = anchor.suffix || "";
-        let best = -1;
-        let score = -Infinity;
-        for (let index = text.indexOf(anchor.quote); index !== -1; index = text.indexOf(anchor.quote, index + 1)) {
-            const end = index + anchor.quote.length;
-            let before = 0;
-            let after = 0;
-            while (before < prefix.length && text[index - 1 - before] === prefix[prefix.length - 1 - before]) before++;
-            while (after < suffix.length && text[end + after] === suffix[after]) after++;
-            const candidate = before + after - Math.min(1, Math.abs(index - (anchor.start || 0)) / (text.length + 1));
-            if (candidate > score) {
-                score = candidate;
-                best = index;
-            }
-        }
+
+    const normalized = text => text.trim().replace(/\s+/gu," ");
+    function anchor(lines, paragraph) {
+        return {paragraph, quote:lines[paragraph].slice(0,512),
+            before:lines[paragraph-1]?.slice(-64), after:lines[paragraph+1]?.slice(0,64)};
+    }
+    function locate(lines, mark) {
+        const quote = mark.quote || mark.excerpt;
+        if (!quote) return -1;
+        let best = -1, score = -Infinity;
+        lines.forEach((text,i) => {
+            if (!text.startsWith(normalized(quote))) return;
+            const context = Number(Boolean(mark.before && lines[i-1]?.endsWith(mark.before))) +
+                Number(Boolean(mark.after && lines[i+1]?.startsWith(mark.after)));
+            const rank = context - Math.abs(i-mark.paragraph)/(lines.length+1);
+            if (rank > score) { score = rank; best = i; }
+        });
         return best;
     }
 
     const S = globalThis.Studio;
     if (!S) return;
-    S.readerHelpers = {tokenize, locateQuote, language, markdown, record, flushActivity};
-    const {t, el, button} = S;
-    const zenTitle = t("Zen mode", "Modalità Zen");
-    const notesTitle = t("Highlights & notes", "Evidenziazioni e note");
-    const settingsTitle = t("Reading settings", "Preferenze di lettura");
-    const continueTitle = t("Continue reading", "Riprendi la lettura");
-    const articleActions = t("Article actions", "Azioni articolo");
-    const error = () => S.toast(t("Could not save. Try again.", "Salvataggio non riuscito. Riprova."));
+    S.readerHelpers = {tokenize, language, anchor, locate};
+    if (!S.ready) return;
+    const {el,t,button} = S;
     const row = (...nodes) => el("div", {class: "sr-actions"}, ...nodes);
-    const empty = () => el("p", {}, t("No results", "Nessun risultato"));
-    const actions = {
-        status: t("Toggle read", "Letto / non letto"),
-        star: t("Toggle star", "Aggiungi / rimuovi stella"),
-        save: t("Save", "Salva"),
-        snooze: t("Snooze", "Posticipa"),
-        undo: t("Undo", "Annulla"),
-        previous: t("Previous", "Precedente"),
-        next: t("Next", "Successivo"),
-        off: t("Disabled", "Disattivato"),
-    };
-    const swipeKey = (article, left) => (article ? "reader" : "list") + (left ? "Left" : "Right");
-    function swipeAction(article, left) {
-        return S.pref(swipeKey(article, left), article ? (left ? "next" : "previous") : "status");
-    }
-
-    let lastSwipe;
-    let unreadRefresh;
-    async function undoSwipe() {
-        const undo = lastSwipe;
-        if (!undo) return S.toast(t("Nothing to undo", "Nessuna azione da annullare"));
-        lastSwipe = undefined;
-        try {
-            await undo();
-        } catch (err) {
-            lastSwipe ??= undo;
-            throw err;
-        }
-    }
-
-    async function act(element, action, swipe = false) {
-        if (action === "undo") return undoSwipe();
-        const id = Number(element?.dataset.id || S.id);
-        if (action === "previous" || action === "next") return goToPage(action);
-        if (action === "off" || !id) return;
-        if (action === "snooze") return S.snooze(id);
-        if (action === "save") {
-            const save = element.querySelector("[data-save-entry]");
-            if (save) save.click();
-            else S.toast(t("Saving unavailable", "Salvataggio non disponibile"));
-            return;
-        }
-        const control = element.querySelector(action === "status" ? "[data-toggle-status]" : "[data-toggle-starred]");
-        if (!control || control.disabled) return;
-        const status = control.dataset.value;
-        const starred = status === "star";
-        control.disabled = true;
-        try {
-            if (action === "status") {
-                const next = status === "read" ? "unread" : "read";
-                clearTimeout(unreadRefresh);
-                await S.set(id, {status: next});
-                setReadStatusButtonState(control, next);
-                element.classList.replace("item-status-" + status, "item-status-" + next);
-                element.classList.toggle("pending-read", swipe && next === "read" && unreadListNeedsRefresh());
-                const delta = next === "read" ? -1 : 1;
-                updateUnreadCounterValue(delta, delta);
-            } else {
-                await S.set(id, {starred: !starred});
-                setStarredButtonState(control, starred ? "unstar" : "star");
-            }
-            const message = control.dataset[action === "status" ? (status === "read" ? "toastUnread" : "toastRead") : (starred ? "toastUnstar" : "toastStar")]
-                || control.dataset[action === "status" ? (status === "read" ? "labelUnread" : "labelRead") : (starred ? "labelUnstar" : "labelStar")];
-            if (swipe) {
-                const applied = control.dataset.value;
-                lastSwipe = () => {
-                    if (!control.isConnected || control.dataset.value !== applied || control.disabled) {
-                        return S.toast(t("Entry has changed", "Articolo modificato"));
-                    }
-                    return act(element, action);
-                };
-                S.toast(message, actions.undo, undoSwipe);
-            } else {
-                S.toast(message);
-            }
-        } finally {
-            control.disabled = false;
-            if (action === "status" && unreadListNeedsRefresh()) {
-                unreadRefresh = setTimeout(() => {
-                    if (navigator.onLine && unreadListNeedsRefresh()) window.location.reload();
-                }, swipe ? S.undoDuration : 0);
-            }
-        }
-    }
-
-    S.swipe = (element, distance, article = false) => act(element, swipeAction(article, distance < 0), true).catch(error);
-    let hint;
-    S.swipeHint = (distance, article = false) => {
-        if (!distance) {
-            hint?.remove();
-            return;
-        }
-        if (!hint) hint = el("div", {class: "sr-swipe-hint", "aria-hidden": "true"});
-        const action = swipeAction(article, distance < 0);
-        hint.textContent = (distance < 0 ? "← " : "→ ") + actions[action];
-        hint.classList.toggle("sr-swipe-ready", Math.abs(distance) > 75 && action !== "off");
-        if (!hint.isConnected) document.body.append(hint);
-    };
-
-    function palette() {
-        const input = el("input", {type: "search", placeholder: t("Search commands, feeds or categories", "Cerca comandi, feed o categorie")});
-        const list = el("div", {class: "sr-palette"});
-        const commands = [];
-        const current = S.article?.closest(".entry") || document.querySelector(".current-item, .entry-item");
-        if (current) {
-            for (const key of ["status", "star", "save", "snooze", "undo"]) {
-                if (key === "save" && !current.querySelector("[data-save-entry]")) continue;
-                commands.push([actions[key], () => {
-                    S.close();
-                    act(current, key).catch(error);
-                }, articleActions]);
-            }
-        }
-        if (S.article) commands.push([zenTitle, () => { S.close(); zen(); }]);
-        for (const [key, page] of S.pages) commands.push([page.title, () => S.open(key)]);
-        for (const link of document.querySelectorAll("a[data-page]")) {
-            if (link.href && link.textContent.trim()) commands.push([link.textContent.trim(), () => link.click()]);
-        }
-        let selected = 0;
-        function select(index) {
-            if (!list.children.length) return;
-            selected = (list.children.length + index) % list.children.length;
-            for (const [i, node] of Array.from(list.children).entries()) node.setAttribute("aria-current", String(i === selected));
-            list.children[selected].scrollIntoView({block: "nearest"});
-        }
-        function render() {
-            const query = input.value.toLocaleLowerCase().trim();
-            const matches = commands.filter(([name, , group]) => [name, group].join(" ").toLocaleLowerCase().includes(query));
-            list.replaceChildren(...matches.map(([name, run, group]) => {
-                const item = button(name, run);
-                if (group) item.append(el("small", {}, group));
-                return item;
-            }));
-            if (!matches.length) list.append(empty());
-            else select(0);
-        }
-        input.addEventListener("input", render);
-        input.addEventListener("keydown", event => {
-            if (event.isComposing || !list.querySelector("button")) return;
-            if (event.key === "ArrowUp") select(selected - 1);
-            else if (event.key === "ArrowDown") select(selected + 1);
-            else if (event.key === "Enter") list.children[selected].click();
-            else return;
-            event.preventDefault();
-        });
-        S.show(t("Commands", "Comandi"), input, list);
-        input.setAttribute("aria-label", input.placeholder);
-        input.focus();
-        render();
-        S.load().then(() => {
-            const categories = new Map(S.feeds.map(feed => [feed.category_id, feed.category]));
-            const base = S.base;
-            for (const [id, name] of categories) {
-                commands.push([name, () => location.assign(base + "/category/" + id + "/entries/all"), t("Category", "Categoria")]);
-            }
-            for (const feed of S.feeds) {
-                commands.push([feed.title, () => location.assign(base + "/feed/" + feed.id + "/entries/all"), "Feed"]);
-            }
-            if (input.isConnected) render();
-        }).catch(error);
-    }
-
-    let zenButton;
-    function zen(enabled = !document.body.classList.contains("sr-zen")) {
-        document.body.classList.toggle("sr-zen", enabled);
-        zenButton.textContent = enabled ? t("Exit Zen", "Esci da Zen") : zenTitle;
-        zenButton.setAttribute("aria-pressed", String(enabled));
-        S.prefer("zen", enabled);
-    }
-
-    const layout = [
-        ["readerSize", t("Text size", "Dimensione testo"), 14, 32, 1, 18, "px"],
-        ["readerLine", t("Line height", "Interlinea"), 1.2, 2.4, 0.05, 1.75, ""],
-        ["readerWidth", t("Column width", "Larghezza colonna"), 420, 1100, 10, 680, "px"],
-    ];
-    function applyLayout() {
-        for (const [key, , , , , initial, unit] of layout) {
-            document.body.style.setProperty("--" + key, S.pref(key, initial) + unit);
-        }
-    }
-
-    function settings() {
-        const controls = layout.map(([key, title, min, max, step, initial, unit]) => {
-            const input = el("input", {type: "range", min, max, step, value: S.pref(key, initial)});
-            const output = el("output", {}, input.value + unit);
-            input.addEventListener("input", () => {
-                output.textContent = input.value + unit;
-                S.prefer(key, Number(input.value));
-                applyLayout();
-            });
-            return el("label", {class: "sr-slider"}, title, output, input);
-        });
-        const swipeControls = [false, true].map(article => {
-            const fields = [true, false].map(left => {
-                const keys = ["status", "star", "save", "snooze", "undo", "off"];
-                if (article) keys.unshift("previous", "next");
-                const select = el("select", {}, keys.map(key => el("option", {value: key}, actions[key])));
-                select.value = swipeAction(article, left);
-                select.addEventListener("change", () => S.prefer(swipeKey(article, left), select.value));
-                return el("label", {}, left ? t("Swipe left", "Scorri a sinistra") : t("Swipe right", "Scorri a destra"), select);
-            });
-            return el("fieldset", {}, el("legend", {}, article ? t("Article", "Articolo") : t("List", "Elenco")), row(...fields));
-        });
-        const track = el("input", {type: "checkbox", checked: tracking()});
-        track.addEventListener("change", () => { track.checked = S.toggleTracking(track.checked); });
-        S.showPage("reading", ...controls,
-            el("label", {}, track, " ", t("Record active reading time and completions for statistics", "Registra tempo di lettura attiva e completamenti per le statistiche")),
-            ...swipeControls);
-    }
-
     function setupCode() {
         for (const pre of S.article.querySelectorAll("pre")) {
             if (pre.closest(".sr-code")) continue;
@@ -327,485 +111,483 @@
                     S.toast(t("Cannot access clipboard", "Appunti non disponibili"));
                 }
             });
-            const fold = button(t("Fold", "Comprimi"), () => {
-                pre.hidden = !pre.hidden;
-                fold.textContent = pre.hidden ? t("Expand", "Espandi") : t("Fold", "Comprimi");
-            });
-            const numbers = el("span", {class: "sr-numbers", "aria-hidden": "true"});
-            const lines = source.split("\n").length;
-            numbers.dataset.lines = Array.from({length: lines}, (_, i) => i + 1).join("\n");
-            const toggle = button(t("Line numbers", "Numeri di riga"), () => {
-                numbers.hidden = !numbers.hidden;
-                toggle.setAttribute("aria-pressed", String(!numbers.hidden));
-                S.prefer("lineNumbers", !numbers.hidden);
-            });
-            numbers.hidden = !S.pref("lineNumbers", false);
-            toggle.setAttribute("aria-pressed", String(!numbers.hidden));
+
             const wrap = el("div", {class: "sr-code"});
-            const bar = row(el("span", {}, Object.hasOwn(keywords, lang) ? lang.toUpperCase() : t("Code", "Codice")), toggle, copy, fold);
+            const bar = row(el("span", {}, Object.hasOwn(keywords, lang) ? lang.toUpperCase() : t("Code", "Codice")), copy);
             pre.before(wrap);
             wrap.append(bar, pre);
-            pre.prepend(numbers);
+        }
+    }
+    const title = () => t("Bookmarks","Segnalibri");
+    const resumeTitle = () => t("Continue reading","Riprendi");
+    const entryURL = id => S.base + "/unread/entry/" + id;
+    const libraryURL = S.base + "/offline?view=bookmarks";
+    const icon = name => document.getElementById("icon-"+name).content.cloneNode(true);
+    let entries = new Map(), marks = [], progress = new Map(), local, current, ready = false;
+    let paragraphs = [], lines = [], byParagraph = new Map();
+
+    S.hasMedia = id => entries.get(id)?.media && navigator.onLine;
+    function describe(item) {
+        const heading = item.querySelector(".item-title a, .entry-header h1 a");
+        return {id:Number(item.dataset.id),title:heading?.textContent.trim(),
+            url:item.querySelector(".entry-header h1 a, [data-original-link]")?.href,
+            feed:item.querySelector(".item-meta-info-title, .entry-website")?.textContent.trim(),
+            status:item.querySelector("[data-toggle-status]")?.dataset.value,
+            starred:item.querySelector("[data-toggle-starred]")?.dataset.value === "star"};
+    }
+    function reflect(item, values) {
+        const star = item.querySelector("[data-toggle-starred]");
+        const status = item.querySelector("[data-toggle-status]");
+        if (star && values.starred != null) {
+            const state = values.starred ? "star" : "unstar";
+            if (!S.shell) setStarredButtonState(star,state);
+            else {
+                star.dataset.value = state;
+                star.replaceChildren(icon(values.starred ? "unstar" : "star"));
+                star.setAttribute("aria-label",values.starred ? t("Remove from saved","Rimuovi dai salvati") : t("Save","Salva"));
+            }
+            star.setAttribute("aria-pressed",String(values.starred));
+        }
+        if (status && values.status) {
+            if (!S.shell) setReadStatusButtonState(status,values.status);
+            else {
+                status.dataset.value = values.status;
+                status.textContent = values.status === "read" ? t("Mark unread","Segna come non letto") : t("Mark read","Segna come letto");
+            }
+            item.classList.toggle("item-status-read",values.status === "read");
+            item.classList.toggle("item-status-unread",values.status === "unread");
         }
     }
 
-    let notes = {};
-    let notesRequest = 0;
-    let selectedQuote;
-    let highlight;
-    const orphaned = new Set();
-
-    function textNodes() {
-        const walker = document.createTreeWalker(S.article, NodeFilter.SHOW_TEXT);
-        const nodes = [];
-        let text = "";
-        while (walker.nextNode()) {
-            const node = walker.currentNode;
-            if (node.parentElement.closest(".sr-code > .sr-actions, .media-controls")) continue;
-            nodes.push({node, offset: text.length});
-            text += node.data;
+    let manual = false, refreshTimer;
+    async function setState(item, values, automatic = false, undo = true) {
+        const previous = describe(item);
+        const id = previous.id;
+        const key = values.status ? "status" : "starred";
+        if (!id || previous[key] === values[key]) return;
+        if (key === "status" && !automatic && item.matches(".entry")) manual = true;
+        await S.write("state",{id,...values},previous);
+        reflect(item,values);
+        if (key === "status" && !S.shell) {
+            const delta = values.status === "read" ? -1 : 1;
+            updateUnreadCounterValue(delta,delta);
+            clearTimeout(refreshTimer);
+            if (!S.article && unreadListNeedsRefresh()) {
+                refreshTimer = setTimeout(() => {
+                    if (navigator.onLine && unreadListNeedsRefresh()) location.reload();
+                },undo ? 6000 : 50);
+            }
         }
-        return {nodes, text};
+        if (values.starred && local) {
+            const entry = entries.get(id) || previous;
+            S.cache(entry).catch(S.warn);
+        }
+        if (undo) {
+            const message = key === "status" ? (values.status === "read" ? t("Read","Letto") : t("Unread","Da leggere")) :
+                (values.starred ? t("Saved","Salvato") : t("Removed from saved","Rimosso dai salvati"));
+            S.toast(message,t("Undo","Annulla"),() => {
+                if (describe(item)[key] === values[key]) return setState(item,{[key]:previous[key]},false,false);
+            });
+        }
     }
+    S.changeState = (item,values) => setState(item,values).catch(S.warn);
+    S.swipe = (item,distance,article) => {
+        if (article) return goToPage(distance < 0 ? "next" : "previous");
+        S.changeState(item,{status:describe(item).status === "read" ? "unread" : "read"});
+    };
 
     function paint() {
-        const marks = S.article.querySelectorAll("mark[data-sr-note]");
-        for (const mark of marks) mark.replaceWith(...mark.childNodes);
-        if (marks.length) S.article.normalize();
-        orphaned.clear();
-        const current = Object.entries(notes).filter(([, note]) => note.entry_id === S.id);
-        if (!current.length) return;
-        const {text} = textNodes();
-        for (const [key, note] of current) {
-            const start = locateQuote(text, note);
-            if (start < 0) {
-                orphaned.add(key);
-                continue;
-            }
-            const end = start + note.quote.length;
-            for (const {node, offset} of textNodes().nodes) {
-                if (offset >= end) break;
-                if (offset + node.length <= start) continue;
-                const range = document.createRange();
-                range.setStart(node, Math.max(0, start - offset));
-                range.setEnd(node, Math.min(node.length, end - offset));
-                const mark = el("mark", {"data-sr-note": key, "data-annotated": !!note.body, tabindex: 0, role: "button", title: t("Edit note", "Modifica nota")});
-                range.surroundContents(mark);
-            }
+        byParagraph = new Map();
+        for (const mark of marks) {
+            if (mark.value.entry_id !== current.id) continue;
+            const p = paragraphs[locate(lines,mark.value)];
+            if (p) byParagraph.set(p,mark);
+        }
+        for (const p of paragraphs) {
+            p.classList.toggle("bookmarked",byParagraph.has(p));
+            const control = p.querySelector(".paragraph-pin");
+            if (control) control.setAttribute("aria-pressed",String(byParagraph.has(p)));
         }
     }
 
-    function selectionChanged() {
-        highlight.hidden = true;
-        const selection = getSelection();
-        if (!selection?.rangeCount || selection.isCollapsed || S.panel.open || document.querySelector(".sr-editor[open]")) return;
-        const range = selection.getRangeAt(0);
-        if (!S.article.contains(range.commonAncestorContainer) || !selection.toString().trim()) return;
-        const {nodes, text} = textNodes();
-        const selected = nodes.filter(({node}) => range.intersectsNode(node));
-        if (!selected.length) return;
-        const first = selected[0];
-        const last = selected.at(-1);
-        const start = first.offset + (range.startContainer === first.node ? range.startOffset : 0);
-        const end = last.offset + (range.endContainer === last.node ? range.endOffset : last.node.length);
-        if (start >= end) return;
-        const title = document.querySelector(".entry-header h1 a");
-        if (!title) return;
-        selectedQuote = {
-            entry_id: S.id, title: title.textContent.trim(), url: title.href,
-            quote: text.slice(start, end), start, prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64),
-            tags: [], body: "",
-        };
-        highlight.hidden = false;
-        const bounds = highlight.getBoundingClientRect();
-        const rect = range.getBoundingClientRect();
-        const left = rect.left + (rect.width - bounds.width) / 2;
-        highlight.style.left = Math.max(8, Math.min(left, innerWidth - bounds.width - 8)) + "px";
-        const top = rect.top > bounds.height + 16 ? rect.top - bounds.height - 8 : rect.bottom + 8;
-        highlight.style.top = Math.max(8, Math.min(top, innerHeight - bounds.height - 8)) + "px";
+    async function toggle(p, existing = byParagraph.get(p), undo = true) {
+        const mark = existing || {kind:"bookmark",key:S.uuid(),value:{...anchor(lines,paragraphs.indexOf(p)),
+            entry_id:current.id,title:current.title,feed:current.feed,updated:new Date().toISOString()}};
+        const remove = marks.some(doc => doc.key === mark.key);
+        await S.write(remove ? "remove" : "put",remove ? {kind:"bookmark",key:mark.key} : mark);
+        marks = marks.filter(doc => doc.key !== mark.key);
+        if (!remove) marks.unshift(mark);
+        paint();
+        S.toast(remove ? t("Bookmark removed","Segnalibro rimosso") : t("Bookmarked","Segnalibro aggiunto"),
+            t("Undo","Annulla"),undo ? () => toggle(p,mark,false) : null);
     }
 
-    function reveal(key) {
-        const mark = S.article.querySelector('[data-sr-note="' + CSS.escape(key) + '"]');
-        if (!mark) return S.toast(t("Passage missing from current article", "Passaggio assente nell’articolo attuale"));
-        mark.focus({preventScroll: true});
-        mark.scrollIntoView({block: "center"});
+    function bindParagraphs() {
+        paragraphs = [...S.article.querySelectorAll("p")].filter(p => !p.closest("pre,table") && p.textContent.trim());
+        lines = paragraphs.map(p => normalized(p.textContent));
+        paragraphs.forEach(p => {
+            if (p.querySelector(".paragraph-pin")) return;
+            const pin = button("",e => { e.stopPropagation(); return toggle(p); });
+            pin.className = "paragraph-pin";
+            pin.setAttribute("aria-label",t("Bookmark paragraph","Segnalibro sul paragrafo"));
+            p.append(pin);
+        });
+        paint();
+    }
+    function jump(mark) {
+        const p = paragraphs[locate(lines,mark.value)];
+        if (!p) return S.toast(t("Passage no longer available","Passaggio non più disponibile"));
+        S.panel.close();
+        p.scrollIntoView({block:"center"});
+        p.querySelector(".paragraph-pin")?.focus({preventScroll:true});
     }
 
-    async function persist(key, value, previous) {
-        const result = value ? await S.put("note", key, value, previous) : await S.remove("note", key, previous);
-        if (result?.conflict) {
-            await S.open("notes");
-            S.toast(t("Both versions saved. Review the two notes.", "Entrambe le versioni salvate. Confronta le due note."));
-            return;
-        }
-        if (value) notes[key] = value;
-        else delete notes[key];
-        if (S.article) paint();
-    }
-
-    function selectionTools() {
-        const mark = button(t("Highlight", "Evidenzia"), () => capture(false));
-        const add = button(t("Add note", "Aggiungi nota"), () => capture(true));
-        const menu = el("div", {class: "sr-highlight", hidden: true, role: "group", "aria-label": notesTitle}, mark, add);
-        menu.addEventListener("pointerdown", event => event.preventDefault());
-        async function capture(withNote) {
-            const quote = selectedQuote;
-            if (!quote || menu.hidden) return;
-            menu.hidden = true;
-            getSelection()?.removeAllRanges();
-            const match = Object.keys(notes).find(key => {
-                const note = notes[key];
-                return note.entry_id === S.id && note.quote === quote.quote && note.prefix === quote.prefix && note.suffix === quote.suffix;
-            });
-            if (match) return editNote(match);
-            const key = S.uuid();
-            if (withNote) return editNote(key, quote);
-            const value = {...quote, updated: new Date().toISOString()};
-            try {
-                await persist(key, value, null);
-                S.toast(t("Highlighted", "Evidenziato"), t("Undo", "Annulla"), async event => {
-                    event.currentTarget.disabled = true;
-                    await persist(key, null, value);
-                    S.toast(t("Highlight removed", "Evidenziazione rimossa"));
+    function markList(articleOnly) {
+        const search = el("input",{type:"search",placeholder:t("Search passages","Cerca nei passaggi")});
+        const list = el("div",{class:"passages"});
+        function renderList() {
+            const q = search.value.toLowerCase().trim();
+            list.replaceChildren();
+            for (const mark of marks) {
+                const b = mark.value;
+                if (articleOnly && b.entry_id !== current.id) continue;
+                if (![b.quote,b.feed,b.title].join(" ").toLowerCase().includes(q)) continue;
+                const text = el("blockquote",{dir:"auto"},b.quote);
+                const link = articleOnly ? button("",() => jump(mark)) :
+                    el("a",{href:entryURL(b.entry_id)+"#bookmark-"+encodeURIComponent(mark.key),"data-reader-link":true});
+                link.append(text,el("small",{},[b.title,b.feed].filter(Boolean).join(" · ")));
+                const remove = button("×",async () => {
+                    await S.write("remove",{kind:"bookmark",key:mark.key});
+                    marks = marks.filter(m => m.key !== mark.key);
+                    if (current) paint();
+                    renderList();
+                    S.toast(t("Bookmark removed","Segnalibro rimosso"),t("Undo","Annulla"),async () => {
+                        await S.write("put",mark);
+                        marks = [mark,...marks.filter(m => m.key !== mark.key)];
+                        if (current) paint();
+                        renderList();
+                    });
                 });
-            } catch (err) {
-                editNote(key, quote);
-                throw err;
+                remove.setAttribute("aria-label",t("Remove bookmark","Rimuovi segnalibro"));
+                list.append(el("section",{},link,remove));
             }
+            if (!list.children.length) list.append(el("p",{},q ? t("No results","Nessun risultato") :
+                t("Tap a paragraph to bookmark it.","Tocca un paragrafo per aggiungere un segnalibro.")));
         }
-        return menu;
+        search.oninput = renderList;
+        renderList();
+        return [search,list];
     }
 
-    function editNote(key, note = notes[key], onSave) {
-        const previous = notes[key] || null;
-        const body = el("textarea", {rows: 4, placeholder: t("Write a note…", "Scrivi una nota…"), autofocus: true});
-        body.value = note.body || "";
-        const originalTags = (note.tags || []).join(", ");
-        const tags = el("input", {value: originalTags, placeholder: t("Separate with commas", "Separa con virgole")});
-        const problem = el("p", {role: "alert", hidden: true});
-        const dirty = () => body.value !== (note.body || "") || tags.value !== originalTags;
-        const guard = event => {
-            if (dirty() || save.disabled) {
-                event.preventDefault();
-                event.returnValue = true;
-            }
-        };
-        function cancelEdit() {
-            if (!save.disabled && (!dirty() || confirm(t("Discard unsaved changes?", "Scartare le modifiche non salvate?")))) editor.close();
+    function applyLayout() {
+        const root = document.documentElement.style;
+        root.setProperty("--reader-size",S.pref("readerSize",18)+"px");
+        root.setProperty("--reader-line",S.pref("readerLine",1.75));
+        root.setProperty("--reader-width",S.pref("readerWidth",680)+"px");
+        const font = S.pref("readerFont","");
+        if (font) root.setProperty("--entry-content-font-family",font === "serif" ? "Georgia, serif" : "var(--font-family)");
+        const scheme = S.pref("readerTheme","");
+        if (scheme) root.colorScheme = scheme;
+    }
+
+    function settings() {
+        const controls = [];
+        const anchor = paragraphs.find(p => p.getBoundingClientRect().bottom >= innerHeight/3);
+        function update(key,value) {
+            const top = anchor?.getBoundingClientRect().top;
+            S.prefer(key,value);
+            applyLayout();
+            if (anchor) scrollBy(0,anchor.getBoundingClientRect().top-top);
         }
-        const cancel = button(t("Cancel", "Annulla"), cancelEdit);
-        const save = button(t("Save", "Salva"), () => submit(false));
-        save.className = "sr-save";
-        const remove = button(t("Delete", "Elimina"), () => submit(true));
-        remove.className = "sr-delete";
-        const editor = el("dialog", {class: "sr-editor", "aria-labelledby": "sr-editor-title"},
-            el("header", {}, cancel, el("h2", {id: "sr-editor-title"}, previous ? t("Edit note", "Modifica nota") : t("Add note", "Aggiungi nota")), save),
-            el("blockquote", {dir:"auto"}, note.quote),
-            el("label", {}, t("Note · Markdown", "Nota · Markdown"), body),
-            el("label", {}, "Tag", tags), problem, previous ? remove : null);
-        async function submit(deleting) {
-            if (save.disabled || deleting && !confirm(t("Delete this highlight and its note?", "Eliminare l’evidenziazione e la nota?"))) return;
-            const updated = new Date(Math.max(Date.now(), (Date.parse(note.updated) || 0) + 1)).toISOString();
-            const value = deleting ? null : {...note, body: body.value, updated,
-                tags: [...new Set(tags.value.split(",").map(tag => tag.trim().replace(/^#+/, "")).filter(Boolean))]};
-            save.disabled = remove.disabled = cancel.disabled = body.readOnly = tags.readOnly = true;
-            try {
-                await persist(key, value, previous);
-            } catch (err) {
-                save.disabled = remove.disabled = cancel.disabled = body.readOnly = tags.readOnly = false;
-                problem.hidden = false;
-                problem.textContent = err.message;
+        for (const [key,label,min,max,step,initial] of [
+            ["readerSize",t("Text size","Dimensione testo"),14,32,1,18],
+            ["readerLine",t("Line spacing","Interlinea"),1.2,2.4,.05,1.75],
+            ["readerWidth",t("Width","Larghezza"),420,1100,10,680]]) {
+            if (key === "readerWidth" && innerWidth < 480) continue;
+            const input = el("input",{type:"range",min,max,step,value:S.pref(key,initial)});
+            const output = el("output",{},input.value);
+            input.oninput = () => {output.value = input.value; update(key,Number(input.value));};
+            controls.push(el("label",{class:"sr-slider"},label,output,input));
+        }
+        for (const [key,options] of [["readerFont",{sans:"Sans-serif",serif:"Serif"}],
+            ["readerTheme",{"light dark":t("System","Sistema"),light:t("Light","Chiaro"),dark:t("Dark","Scuro")}]]) {
+            const choices = row();
+            for (const [value,name] of Object.entries(options)) {
+                const choice = button(name,() => {
+                    update(key,value);
+                    for (const item of choices.children) item.setAttribute("aria-pressed",String(item===choice));
+                });
+                choice.setAttribute("aria-pressed",String(S.pref(key,Object.keys(options)[0])===value));
+                choices.append(choice);
+            }
+            controls.push(choices);
+        }
+        S.show(t("Reading settings","Aspetto"),...controls);
+    }
+    function trackProgress(item) {
+        const meter = el("progress",{class:"sr-meter",max:100,value:0,"aria-label":t("Progress","Progresso")});
+        item.append(meter);
+        const saved = progress.get(current.id);
+        const mark = marks.find(m => "#bookmark-"+encodeURIComponent(m.key) === location.hash);
+        if (mark) jump(mark);
+        else if (saved?.percent > 0 && saved.percent < 100 && !location.hash.startsWith("#bookmark-")) {
+            const p = paragraphs[locate(lines,saved)];
+            const rect = S.article.getBoundingClientRect();
+            const top = p ? p.getBoundingClientRect().top + (saved.fraction != null ? saved.fraction*p.offsetHeight : saved.offset || 0) :
+                rect.top + rect.height*saved.percent/100;
+            scrollBy(0,top-innerHeight/3);
+        }
+
+        let interacted = false, finish = false, active = 0, bottom = 0, dirty = false;
+        let timer, last = scrollY, lastInput = Date.now(), lastTick = lastInput;
+        const percent = rect => Math.min(99,Math.max(1,Math.round(100*(innerHeight/3-rect.top)/Math.max(1,rect.height))));
+        const bars = hidden => document.body.classList.toggle("reading-down",hidden);
+        function save() {
+            if (!dirty) return;
+            dirty = false;
+            const paragraph = paragraphs.findLastIndex(p => p.getBoundingClientRect().top <= innerHeight/3);
+            const p = paragraphs[paragraph];
+            const position = p ? {...anchor(lines,paragraph),fraction:(innerHeight/3-p.getBoundingClientRect().top)/Math.max(p.offsetHeight,1)} : {};
+            const value = {...position,percent:finish ? 100 : percent(S.article.getBoundingClientRect()),updated:new Date().toISOString()};
+            S.write("put",{kind:"progress",key:String(current.id),value}).catch(S.warn);
+        }
+        for (const event of ["wheel","touchmove","keydown","pointerdown"]) {
+            window.addEventListener(event,e => {
+                if (S.panel.open || e.target.closest?.(".reader-bar")) return;
+                lastInput = Date.now();
+                if (event !== "pointerdown" && (event !== "keydown" || [" ","End","PageDown","ArrowDown"].includes(e.key))) interacted = true;
+            },{passive:true});
+        }
+        function scroll() {
+            const rect = S.article.getBoundingClientRect();
+            meter.value = finish ? 100 : percent(rect);
+            if (S.panel.open || !interacted) return;
+            if (Math.abs(scrollY-last)>8) {
+                bars(scrollY>last && scrollY>100 && rect.bottom>innerHeight && !item.querySelector("details[open]"));
+                last = scrollY;
+            }
+            if (finish || scrollY < 10) return;
+            dirty = true;
+            clearTimeout(timer);
+            timer = setTimeout(save,350);
+        }
+        window.addEventListener("scroll",scroll,{passive:true});
+        window.addEventListener("pagehide",save);
+        document.addEventListener("visibilitychange",() => {
+            if (document.hidden) save();
+            lastTick = lastInput = Date.now();
+            bottom = 0;
+        });
+        scroll();
+        setInterval(() => {
+            const now = Date.now(), elapsed = now-lastTick;
+            lastTick = now;
+            const rect = S.article.getBoundingClientRect();
+            if (document.hidden || S.panel.open || elapsed>1700 || now-lastInput>60000 ||
+                rect.top>=innerHeight || rect.bottom<=0 || !rect.height) {
+                bottom = 0;
                 return;
             }
-            editor.close();
-            onSave?.();
-        }
-        editor.addEventListener("cancel", event => { event.preventDefault(); cancelEdit(); });
-        editor.addEventListener("keydown", event => {
-            event.stopPropagation();
-            if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
-                event.preventDefault();
-                submit(false);
-            }
-        });
-        editor.addEventListener("close", () => {
-            window.removeEventListener("beforeunload", guard);
-            editor.remove();
-        }, {once: true});
-        window.addEventListener("beforeunload", guard);
-        document.body.append(editor);
-        editor.showModal();
-    }
-
-    function markdown(note) {
-        const tags = (note.tags || []).map(tag => "#" + tag.replace(/[^\p{L}\d_/-]+/gu, "_")).join(" ");
-        return ["## " + note.title, note.url, note.quote.split("\n").map(line => "> " + line).join("\n"), note.body, tags].join("\n\n");
-    }
-
-    async function library() {
-        let local = Boolean(S.id);
-        let all;
-        S.invalidate();
-        const request = ++notesRequest;
-        const data = await S.all("note", S.id);
-        if (request !== notesRequest) return;
-        notes = data;
-        if (S.article) paint();
-        const hint = t("Search notes, quotes and tags", "Cerca note, citazioni e tag");
-        const search = el("input", {type: "search", placeholder: hint, "aria-label": hint});
-        const list = el("div", {class: "sr-notes"});
-        const count = el("span", {role: "status", "aria-label": t("Results", "Risultati")});
-        const current = button(t("This article", "Questo articolo"), () => scope(true));
-        const entire = button(t("All notes", "Tutte le note"), () => scope(false));
-        async function scope(article) {
-            if (!article) {
-                entire.disabled = true;
-                try {
-                    all ??= await S.all("note");
-                } finally {
-                    entire.disabled = false;
+            active += elapsed;
+            const single = rect.height <= innerHeight && scrollY < 10;
+            const atEnd = rect.bottom<=innerHeight+1 && (single || interacted);
+            bottom = atEnd ? bottom+elapsed : 0;
+            if (!finish && bottom>=2000 && (!single || active>=5000)) {
+                finish = dirty = true;
+                bars(false);
+                meter.value = 100;
+                save();
+                if (!manual && S.pref("autoRead",false) && !(current.media && S.pref("waitMedia",false))) {
+                    setState(item,{status:"read"},true).catch(S.warn);
                 }
-                if (!list.isConnected) return;
-                notes = all;
             }
-            local = article;
-            render();
-        }
-        let matches;
-        const edit = key => editNote(key, notes[key], render);
-        const random = button(t("Random highlight", "Citazione casuale"), () => edit(matches[Math.floor(Math.random() * matches.length)][0]));
-        const download = button(t("Export Markdown", "Esporta Markdown"), () => {
-            S.download("Miniflux.md", new Blob([matches.map(([, note]) => markdown(note)).join("\n\n---\n\n")], {type: "text/markdown"}));
+            S.record?.(current.id,now,finish);
+        },500);
+    }
+
+    function reader(item) {
+        S.article = item.querySelector(".entry-content");
+        const bar = item.querySelector(".reader-bar");
+        const more = bar.querySelector("details");
+        const saved = button("",() => S.show(title(),...markList(true),el("a",{href:libraryURL},t("All bookmarks","Tutti i segnalibri"))));
+        saved.append(icon("bookmark"));
+        saved.setAttribute("aria-label",title());
+        const appearance = button("Aa",settings);
+        appearance.className = "reader-display";
+        appearance.setAttribute("aria-label",t("Reading settings","Aspetto"));
+        more.before(saved,appearance);
+        const next = bar.querySelector("a.reader-next");
+        if (next) item.append(el("a",{class:"next-article",href:next.href,"data-reader-link":true},
+            el("small",{},t("Next article","Articolo successivo")+" →"),el("strong",{},next.title)));
+        S.refreshArticle = () => { setupCode(); bindParagraphs(); };
+        S.refreshArticle();
+        let pointer;
+        S.article.addEventListener("pointerdown",e => {
+            pointer = {x:e.clientX,y:e.clientY,time:Date.now(),valid:e.isPrimary && e.button===0};
         });
-        function render() {
-            const query = search.value.trim().toLowerCase().replace(/^#/, "");
-            current.setAttribute("aria-pressed", String(local));
-            entire.setAttribute("aria-pressed", String(!local));
-            matches = Object.entries(notes).filter(([, note]) => (!local || note.entry_id === S.id) &&
-                [note.title, note.quote, note.body, ...(note.tags || [])].join(" ").toLowerCase().includes(query));
-            matches.sort((a, b) => b[1].updated.localeCompare(a[1].updated));
-            list.replaceChildren();
-            count.textContent = matches.length === 1 ? t("1 result", "1 risultato") : matches.length + t(" results", " risultati");
-            random.hidden = matches.length < 2;
-            download.hidden = !matches.length;
-            for (const [key, note] of matches) {
-                const here = note.entry_id === S.id && S.article;
-                const jump = button(here ? t("Show passage", "Vai al passaggio") : t("Open article", "Apri articolo"), () => {
-                    if (!here) return S.read(note.entry_id, "#note-" + key);
-                    S.close();
-                    reveal(key);
-                });
-                list.append(el("section", {},
-                    !local && el("h3", {}, note.title),
-                    el("blockquote", {dir: "auto"}, note.quote),
-                    note.body && el("p", {dir:"auto"}, note.body),
-                    note.tags?.length ? el("small", {}, note.tags.map(tag => "#" + tag).join(" ")) : null,
-                    row(orphaned.has(key) ? el("small", {}, t("Passage missing from current article", "Passaggio assente nell’articolo attuale")) : jump,
-                        button(t("Edit", "Modifica"), () => edit(key)))));
-            }
-            if (!matches.length) list.append(query ? empty() : el("p", {}, t("Select text in an article to highlight it or add a note.", "Seleziona il testo di un articolo per evidenziarlo o aggiungere una nota.")));
-        }
-        search.addEventListener("input", render);
-        S.showPage("notes", el("div", {class: "sr-note-filters"}, S.id ? row(current, entire) : null, search,
-            row(count, random, download)), list);
-        render();
-    }
-
-    async function continueReading() {
-        await S.refresh();
-        const list = el("div", {class: "sr-palette"});
-        await S.readList(list, {source: "progress"}, entry => {
-            const saved = entry.doc;
-            if (saved?.percent > 0 && saved.percent < 100) {
-                return button(saved.percent + "% · " + entry.title, () => S.read(entry.id, "#resume", entry.status));
-            }
-            return null;
+        S.article.addEventListener("pointermove",e => {
+            if (pointer && Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>9) pointer.valid = false;
         });
-        S.showPage("continue", list);
+        S.article.addEventListener("pointercancel",() => { pointer = null; });
+        S.article.addEventListener("click",e => {
+            const p = e.target.closest("p");
+            if (!p || !paragraphs.includes(p) || e.target.closest("button,a,pre,code,img,video,audio,input,select,textarea") ||
+                !pointer?.valid || Date.now()-pointer.time>400 || !getSelection()?.isCollapsed) return;
+            pointer = null;
+            toggle(p).catch(S.warn);
+        });
+        trackProgress(item);
+    }
+    function resume(container) {
+        const active = [...progress].filter(([id,p]) => p.percent>0 && p.percent<100 && entries.has(id))
+            .sort((a,b) => b[1].updated.localeCompare(a[1].updated));
+        container.replaceChildren();
+        if (!active.length) return;
+        const link = ([id,p]) => {
+            const entry = entries.get(id);
+            const minutes = Math.ceil(entry.minutes*(100-p.percent)/100);
+            const label = p.percent+"%" + (minutes ? " · "+minutes+t(" min left"," min rimasti") : "");
+            return el("a",{class:"resume",href:entryURL(id)+"#resume","data-reader-link":true},
+                el("strong",{dir:"auto"},entry.title),el("small",{},el("progress",{max:100,value:p.percent}),label));
+        };
+        const all = button(t("All","Tutti")+" ("+active.length+")",() => S.show(resumeTitle(),...active.map(link)));
+        container.append(row(el("h2",{},resumeTitle()),active.length>1 ? all : null),link(active[0]));
     }
 
-    let progress;
-    let dirty = false;
-    let timer;
-    let activity;
-    let activeSeconds = 0;
-    let completedArticle = false;
-    let lastInput = Date.now();
-    let lastTick = lastInput;
-    const tracking = () => S.pref("tracking", false) === true;
-
-    function flushActivity() {
-        const batch = activity;
-        activity = undefined;
-        if (batch && tracking()) {
-            S.activity(S.id, batch.seconds, batch.completed, new Date(batch.start).toISOString()).catch(S.warn);
-        }
-    }
-
-    function flush() {
-        if (dirty) {
-            dirty = false;
-            const saved = progress;
-            S.put("progress", S.id, saved).catch(err => {
-                if (saved === progress) dirty = true;
-                S.warn(err);
-            });
-        }
-        flushActivity();
-    }
-
-    function record(now, completed) {
-        if (!tracking()) {
-            activeSeconds = 0;
-            activity = undefined;
+    function shellList() {
+        const params = new URLSearchParams(location.search);
+        const view = params.get("view") || (location.pathname.endsWith("/starred") ? "starred" : "unread");
+        const main = document.querySelector("main");
+        const nav = document.querySelector(".primary-nav");
+        nav.hidden = false;
+        const labels = {unread:"Home",starred:t("Saved","Salvati"),bookmarks:title(),search:t("Search","Cerca")};
+        nav.replaceChildren(...Object.entries(labels).map(([id,label]) => el("a",{
+            "aria-current":id===view ? "page" : null,
+            href:id==="bookmarks" ? libraryURL : S.base+"/"+id},
+            icon({unread:"entries",starred:"star",bookmarks:"bookmark",search:"search"}[id]),el("span",{},label))));
+        document.title = labels[view]+" · Miniflux";
+        const heading = el("h1",{},labels[view]);
+        if (view === "bookmarks") {
+            main.replaceChildren(heading,...markList(false));
             return;
         }
-        if (activity && Math.floor(activity.start / 3600000) !== Math.floor(now / 3600000)) flushActivity();
-        activity ??= {start: now, seconds: 0, completed: false};
-        activeSeconds++;
-        activity.seconds++;
-        if (completed && activeSeconds >= 5 && !completedArticle) {
-            activity.completed = true;
-            completedArticle = true;
+        const list = el("div",{class:"items"});
+        const search = el("input",{type:"search",placeholder:labels.search});
+        function filter() {
+            const rows = [...entries.values()].sort((a,b) => Date.parse(b.published)-Date.parse(a.published));
+            list.replaceChildren();
+            for (const e of rows) {
+                if (view==="starred" ? !e.starred : view==="search" ?
+                    ![e.title,e.feed].join(" ").toLowerCase().includes(search.value.toLowerCase()) :
+                    e.hidden || e.status!=="unread") continue;
+                list.append(el("article",{class:"entry-item item","data-id":e.id},el("small",{},e.feed),
+                    el("h2",{class:"item-title"},el("a",{href:entryURL(e.id)},e.title))));
+            }
+            if (!list.children.length) list.append(el("p",{},t("No articles on this device","Nessun articolo sul dispositivo")));
         }
-        if (activity.seconds >= 20) flushActivity();
+        search.oninput = filter;
+        filter();
+        const top = el("section",{class:"resume-block"});
+        if (view === "unread") resume(top);
+        main.replaceChildren(heading,top,...(view==="search" ? [search] : []),list);
     }
 
-    S.toggleTracking = enabled => {
-        S.prefer("tracking", enabled);
-        activity = undefined;
-        activeSeconds = 0;
-        completedArticle = false;
-        lastInput = lastTick = Date.now();
-        return tracking();
-    };
-
-    function readingProgress() {
-        const meter = el("progress", {max: 100, value: 0, "aria-label": continueTitle, class: "sr-meter"});
-        const resume = button(continueTitle, () => {
-            const paragraphs = Array.from(S.article.querySelectorAll("p"));
-            const matches = p => progress.excerpt && p?.textContent.trim().startsWith(progress.excerpt);
-            const paragraph = matches(paragraphs[progress.paragraph]) ? paragraphs[progress.paragraph] : paragraphs.find(matches);
-            const bounds = S.article.getBoundingClientRect();
-            const target = paragraph ? paragraph.getBoundingClientRect().top + (progress.offset || 0) : bounds.top + bounds.height * progress.percent / 100;
-            window.scrollBy(0, target - innerHeight / 3);
-            resume.hidden = true;
-        });
-        resume.hidden = true;
-        S.article.before(resume, meter);
-        const initial = window.scrollY;
-        S.get("progress", S.id).then(value => {
-            if (!value || progress) return;
-            progress = value;
-            if (location.hash === "#resume" && value.percent > 0 && value.percent < 100) resume.click();
-            else if (value.percent > 0 && value.percent < 100) {
-                resume.textContent += " · " + value.percent + "%";
-                resume.hidden = false;
-            }
-        }).catch(error);
-        const update = () => {
-            if (S.panel.open) return;
-            const bounds = S.article.getBoundingClientRect();
-            if (!bounds.height) return;
-            const percent = bounds.bottom <= innerHeight ? 100 :
-                Math.max(0, Math.min(99, Math.round(100 * (innerHeight / 3 - bounds.top) / Math.max(1, bounds.height))));
-            meter.value = percent;
-            if (window.scrollY === initial || percent === 0 || progress?.percent === percent) return;
-            const paragraphs = Array.from(S.article.querySelectorAll("p"));
-            const paragraph = paragraphs.findLastIndex(p => p.getBoundingClientRect().top <= innerHeight / 3);
-            const offset = paragraph < 0 ? 0 : innerHeight / 3 - paragraphs[paragraph].getBoundingClientRect().top;
-            progress = {percent, paragraph, offset, excerpt: paragraphs[paragraph]?.textContent.trim().slice(0, 100), updated: new Date().toISOString()};
-            dirty = true;
-            resume.hidden = true;
-            clearTimeout(timer);
-            timer = setTimeout(flush, 1500);
-        };
-        update();
-        window.addEventListener("scroll", update, {passive: true});
-        for (const type of ["scroll", "pointerdown", "keydown"]) {
-            window.addEventListener(type, () => { lastInput = Date.now(); }, {passive: true});
+    function shellArticle(entry) {
+        const article = el("article",{class:"entry-content",dir:"auto"});
+        S.render(article,entry.content);
+        const star = button("",() => setState(item,{starred:!describe(item).starred}));
+        star.dataset.toggleStarred = "true";
+        const status = button("",() => setState(item,{status:describe(item).status==="read" ? "unread" : "read"}));
+        status.dataset.toggleStatus = "true";
+        const back = el("a",{href:S.base+"/unread","data-reader-back":true,"aria-label":t("Back","Indietro")},icon("back"));
+        const more = el("details",{class:"actions-menu above"},
+            el("summary",{"aria-label":t("More","Altro")}),
+            el("ul",{},el("li",{},status),
+                el("li",{},el("a",{href:entry.url,rel:"noreferrer"},t("Original","Originale"))),
+                el("li",{},el("a",{href:entryURL(entry.id)},t("All article actions","Tutte le azioni")))));
+        const bar = el("nav",{class:"reader-bar bottom-bar"},back,star,more);
+        const item = el("section",{class:"entry","data-id":entry.id},
+            el("header",{class:"entry-header"},el("h1",{dir:"auto"},el("a",{href:entry.url},entry.title)),
+                el("div",{class:"entry-meta"},el("span",{class:"entry-website"},entry.feed),
+                    entry.minutes ? " · "+entry.minutes+" min" : null)),article,bar);
+        document.querySelector("main").replaceChildren(item);
+        document.title = entry.title+" · Miniflux";
+        reflect(item,entry);
+        const origin = readReadingOrigin();
+        const order = origin?.order || [];
+        const index = order.findIndex(e => e.id===entry.id);
+        for (const [direction,neighbor] of [["next",order[index+1]],["previous",order[index-1]]]) {
+            if (index<0 || !neighbor || new URL(neighbor.href).origin!==location.origin) continue;
+            bar.append(el("a",{class:"reader-"+direction,"data-page":direction,href:neighbor.href,title:neighbor.title,hidden:true}));
         }
-        setInterval(() => {
-            const now = Date.now();
-            const interval = now - lastTick;
-            lastTick = now;
-            if (document.hidden || S.panel.open || now - lastInput > 60000 || interval > 2000) return;
-            const bounds = S.article.getBoundingClientRect();
-            if (bounds.bottom <= 0 || bounds.top >= innerHeight || !bounds.height) return;
-            record(now, bounds.bottom <= innerHeight);
-            if (activeSeconds >= 5 && bounds.bottom <= innerHeight && progress?.percent !== 100) {
-                progress = {percent: 100, paragraph: -1, updated: new Date().toISOString()};
-                dirty = true;
-            }
-        }, 1000);
-        document.addEventListener("visibilitychange", () => {
-            if (document.hidden) flush();
-            else lastTick = Date.now();
-        });
-        window.addEventListener("storage", () => {
-            if (!tracking()) {
-                activity = undefined;
-                activeSeconds = 0;
-            }
-        });
-        window.addEventListener("pagehide", flush);
+        initializeReadingNavigation();
+        return item;
     }
 
-    S.refreshArticle = () => {
-        setupCode();
-        paint();
-    };
-
-    S.register("notes", notesTitle, library);
-    S.register("continue", continueTitle, continueReading);
-    S.register("reading", settingsTitle, settings);
-    S.ready(() => {
-        S.palette = palette;
-        document.addEventListener("keydown", event => {
-            if (event.target.closest(".sr-editor")) return;
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-                if (event.isComposing || event.target.closest("input,textarea,select,[contenteditable=true]")) return;
-                event.preventDefault();
-                palette();
-            } else if (event.key === "Escape" && document.body.classList.contains("sr-zen") && !S.panel.open) {
-                zen(false);
-            }
-        }, true);
-        if (!S.article) return;
-        zenButton = button(zenTitle, () => zen());
-        zenButton.className = "sr-exit-zen";
-        S.article.before(zenButton);
-        S.tools.prepend(button(zenTitle, () => { S.close(); zen(true); }),
-            button(t("Text size & display", "Testo e aspetto"), () => S.open("reading")),
-            button(t("Notes", "Note"), () => S.open("notes")));
-        applyLayout();
-        zen(S.pref("zen", false));
-        setupCode();
-        readingProgress();
-        highlight = selectionTools();
-        document.body.append(highlight);
-        document.addEventListener("selectionchange", selectionChanged);
-        window.addEventListener("scroll", () => { highlight.hidden = true; }, {passive: true});
-        function openMark(event) {
-            if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
-            const mark = event.target.closest("[data-sr-note]");
-            if (!mark || !notes[mark.dataset.srNote] || !getSelection()?.isCollapsed) return;
-            event.preventDefault();
-            editNote(mark.dataset.srNote);
+    async function refresh() {
+        let docs;
+        if (local) docs = await S.documents();
+        else {
+            const remote = await S.api("docs");
+            docs = Object.entries(remote).flatMap(([kind,rows]) => Object.entries(rows).map(([key,value]) => ({kind,key,value})));
         }
-        S.article.addEventListener("click", openMark);
-        S.article.addEventListener("keydown", openMark);
-        const request = ++notesRequest;
-        S.all("note",S.id).then(data => {
-            if (request !== notesRequest) return;
-            notes = {...data, ...notes};
+        entries = new Map(docs.filter(d => d.kind==="index").map(d => [d.value.id,d.value]));
+        marks = docs.filter(d => d.kind==="bookmark").sort((a,b) => b.value.updated.localeCompare(a.value.updated));
+        progress = new Map(docs.filter(d => d.kind==="progress").map(d => [Number(d.key),d.value]));
+        if (!ready) return;
+        if (current) {
             paint();
-            if (location.hash.startsWith("#note-")) {
-                const key = location.hash.slice(6);
-                if (!notes[key]) return;
-                reveal(key);
+            const known = entries.get(current.id);
+            if (known) reflect(document.querySelector(".entry"),known);
+        } else if (S.shell) {
+            if (!document.activeElement?.matches("input")) shellList();
+        } else {
+            const top = document.querySelector(".resume-block");
+            if (top) resume(top);
+        }
+    }
+
+    async function start() {
+        local = await S.ready;
+        if (!local && S.shell) return;
+        const params = new URLSearchParams(location.search);
+        const id = Number(params.get("entry") || location.pathname.match(/\/entry\/(\d+)$/)?.[1]);
+        S.currentID = id;
+        const [cached] = await Promise.all([S.shell && id ? S.getEntry(id) : null,refresh()]);
+        if (S.shell && id && !cached) {
+            if (navigator.onLine && params.has("local")) {
+                const url = new URL(location.href);
+                url.searchParams.delete("local");
+                location.replace(url.href);
+            } else S.toast(t("Article not downloaded","Articolo non scaricato"));
+            return;
+        }
+        const item = cached ? shellArticle({...cached,...entries.get(id)}) : document.querySelector("section.entry");
+        if (item) {
+            current = {...entries.get(id),...describe(item)};
+            current.media ||= !!item.querySelector("audio,video");
+            if (!cached && local) {
+                const raw = item.querySelector(".entry-content").cloneNode(true);
+                raw.querySelectorAll(".media-controls,audio,video").forEach(n => n.remove());
+                S.cache({...current,content:raw.innerHTML,revision:null}).catch(S.warn);
             }
-        }).catch(error);
-    });
+            applyLayout();
+            reader(item);
+        } else if (S.shell) {
+            shellList();
+            initializeReadingNavigation();
+        } else {
+            const top = document.querySelector(".resume-block");
+            if (top) resume(top);
+            for (const row of document.querySelectorAll(".entry-item")) {
+                row.querySelector(".item-header").addEventListener("click",event => {
+                    if (!event.target.closest("a") && getSelection()?.isCollapsed) row.querySelector(".item-title a").click();
+                });
+            }
+        }
+        ready = true;
+        window.addEventListener("readerchange",() => refresh().catch(S.warn));
+        if (local) await refresh();
+    }
+    start().catch(S.warn);
 })();

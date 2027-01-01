@@ -22,6 +22,24 @@ function rememberReadingOrigin(link) {
     } else if (link.matches(".reader-bar a[data-page], .reader-bar [data-reader-back]")) {
         origin = readReadingOrigin();
     }
+    if (link.matches("[data-reader-link]")) {
+        origin = link.matches(".next-article") ? readReadingOrigin() : {list:location.href,scroll:window.scrollY};
+    }
+    const reader = window.Studio;
+    if (reader?.cached && link.matches(".item-title a, [data-reader-link], .reader-bar a[data-page]")) {
+        const url = new URL(link.href);
+        const id = Number(url.pathname.match(/\/entry\/(\d+)$/)?.[1]);
+        if (reader.cached.has(id) && navigator.serviceWorker?.controller && !reader.pref("external",false) &&
+            !reader.hasMedia?.(id) && !document.body.dataset.markAsReadOnView?.includes("true")) {
+            url.searchParams.set("local","1");
+            link.href = url.href;
+        }
+        if (origin && !origin.order) {
+            origin.order = Array.from(document.querySelectorAll(".items .item-title a, .passages a"), a => ({
+                href:a.href,title:a.textContent.trim(),id:Number(new URL(a.href).pathname.match(/\/entry\/(\d+)$/)?.[1])
+            }));
+        }
+    }
     if (!origin) return;
 
     try {
@@ -55,4 +73,4 @@ document.addEventListener("click", (event) => {
     if (link && !link.target) rememberReadingOrigin(link);
 }, true);
 
-initializeReadingNavigation();
+if (!document.body?.hasAttribute("data-offline-base")) initializeReadingNavigation();

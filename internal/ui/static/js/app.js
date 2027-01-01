@@ -608,6 +608,7 @@ function toggleEntryStatus(element, toasting) {
 
     const currentStatus = buttonElement.dataset.value;
     const newStatus = currentStatus === "read" ? "unread" : "read";
+    if (window.Studio?.changeState) return window.Studio.changeState(element,{status:newStatus});
 
     const children = setButtonToLoadingState(buttonElement);
     buttonElement.disabled = true;
@@ -714,6 +715,9 @@ function handleStarAction(element) {
     const buttonElement = currentEntry.querySelector(":is(a, button)[data-toggle-starred]");
     if (!buttonElement || buttonElement.disabled) return;
 
+    if (window.Studio?.changeState) {
+        return window.Studio.changeState(currentEntry,{starred:buttonElement.dataset.value !== "star"});
+    }
     const children = setButtonToLoadingState(buttonElement);
     buttonElement.disabled = true;
     sendPOSTRequest(buttonElement.dataset.starUrl).then((response) => {
@@ -732,7 +736,6 @@ function handleStarAction(element) {
     });
 }
 
-let articleHTMLPolicy;
 
 /**
  * Handle fetching the original content of an entry.
@@ -823,7 +826,7 @@ function openOriginalLinkFromListView() {
 
     // Don't navigate or mark as read on starred page
     const isStarredPage = document.location.href === document.querySelector(':is(a, button)[data-page=starred]').href;
-    if (isStarredPage) return;
+    if (isStarredPage || document.body.dataset.markAsReadOnView !== "true") return;
 
     // Navigate to next item
     goToListItem(1);

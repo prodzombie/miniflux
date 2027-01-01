@@ -129,7 +129,7 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 			"js/studio_offline.js",
 			"js/studio_reader.js",
 		},
-		"offline-reader": {"js/studio_offline.js"},
+		"offline-reader": {"js/reading.js", "js/studio.js", "js/studio_offline.js", "js/studio_reader.js"},
 		"service-worker": {
 			"js/service_worker.js",
 		},
@@ -164,11 +164,14 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 		}
 
 		if bundleName == "service-worker" {
-			script, err := javascriptFiles.ReadFile("js/studio_offline.js")
-			if err != nil {
-				return err
+			for _, src := range bundles["offline-reader"] {
+				script, err := javascriptFiles.ReadFile(src)
+				if err != nil {
+					return err
+				}
+				minifiedData = append(minifiedData, []byte("\n// "+crypto.HashFromBytes(script))...)
 			}
-			minifiedData = append(minifiedData, []byte("\n// offline shell "+crypto.HashFromBytes(script))...)
+			minifiedData = append(minifiedData, []byte("\n// "+StylesheetBundles["system_sans_serif.css"].Checksum)...)
 		}
 		JavascriptBundles[bundleName+".js"] = asset{
 			Data:     minifiedData,
