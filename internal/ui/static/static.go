@@ -128,8 +128,9 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 			"js/studio.js",
 			"js/studio_offline.js",
 			"js/studio_reader.js",
+			"js/reader_statistics.js",
 		},
-		"offline-reader": {"js/reading.js", "js/studio.js", "js/studio_offline.js", "js/studio_reader.js"},
+		"offline-reader": {"js/reading.js", "js/studio.js", "js/studio_offline.js", "js/studio_reader.js", "js/reader_statistics.js"},
 		"service-worker": {
 			"js/service_worker.js",
 		},

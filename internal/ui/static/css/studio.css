@@ -80,3 +80,6 @@ body[data-offline-base] main > h1 { margin-bottom: 1rem; }
 .resume small { display: flex; align-items: center; gap: .75rem; }
 .resume progress { height: 6px; width: 30%; accent-color: var(--ink); }
 .next-article { margin-block: 2rem; }
+.reading-stats h3 { margin-top: 1.5rem; }
+.reading-stats progress { display: block; width: 100%; height: 6px; accent-color: var(--ink); }
+.studio-panel > select { margin-block: 1rem; }

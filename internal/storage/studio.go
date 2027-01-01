@@ -15,6 +15,10 @@ import (
 )
 
 type StudioCommand struct {
+	Seconds        int
+	Completed      bool
+	At             time.Time
+	Words          int
 	ExpectedUserID int64 `json:"expected_user_id"`
 	ID             int64
 	Kind           string
@@ -51,6 +55,22 @@ SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.id),'[]') FROM (
 func (s *Storage) studioRead(ctx context.Context, uid int64, action string, query url.Values) (any, error) {
 	var row *sql.Row
 	switch action {
+	case "periods":
+		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(DISTINCT to_char(day,'YYYY-MM')),'[]') FROM studio_activity WHERE user_id=$1`, uid)
+	case "stats":
+		period := query.Get("period")
+		layout := "2006-01"
+		months := 1
+		if len(period) == 4 {
+			layout = "2006"
+			months = 12
+		}
+		from, err := time.Parse(layout, period)
+		if err != nil {
+			return nil, errStudio
+		}
+		row = s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(details || (to_jsonb(a)-'user_id'-'details')),'[]')
+          FROM studio_activity a WHERE user_id=$1 AND day>=$2 AND day<$3`, uid, from.Format(time.DateOnly), from.AddDate(0, months, 0).Format(time.DateOnly))
 	case "identity":
 		var purged bool
 		err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM studio_docs WHERE user_id=$1 AND kind='purge_notes')", uid).Scan(&purged)
@@ -99,6 +119,22 @@ func (s *Storage) StudioRequest(ctx context.Context, uid int64, method, action s
 		return result, nil
 	}
 	switch action {
+	case "activity":
+		if c.Seconds < 1 || c.Seconds > 60 || c.Words < 0 || c.At.IsZero() {
+			return nil, errStudio
+		}
+		if c.At.After(time.Now()) {
+			c.At = time.Now()
+		}
+		_, err = tx.Exec(`INSERT INTO studio_activity(user_id,entry_id,day,hour,seconds,completed,details)
+            SELECT u.id,e.id,dt::date,extract(hour FROM dt)::int,$3,$4,
+            jsonb_build_object('title',e.title,'feed_id',f.id,'feed',f.title,'category',c.title,'author',e.author,
+                               'tags',e.tags,'minutes',e.reading_time,'words',$6::int)
+            FROM entries e JOIN users u ON u.id=e.user_id JOIN feeds f ON e.feed_id=f.id
+            JOIN categories c ON c.id=f.category_id
+            CROSS JOIN LATERAL (SELECT $5::timestamptz AT TIME ZONE u.timezone AS dt) t
+            WHERE u.id=$1 AND e.id=$2 ON CONFLICT(user_id,day,entry_id,hour)
+            DO UPDATE SET seconds=least(3600,studio_activity.seconds+excluded.seconds),completed=studio_activity.completed OR excluded.completed`, uid, c.ID, c.Seconds, c.Completed, c.At, c.Words)
 	case "state":
 		if c.Status != "" && c.Status != "read" && c.Status != "unread" || c.Status == "" && c.Starred == nil {
 			return nil, errStudio

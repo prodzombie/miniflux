@@ -58,6 +58,7 @@
                     <li><a href="{{ routePath "/feeds" }}" data-page="feeds" {{ if eq .menu "feeds" }}aria-current="page"{{ end }}>
             {{ icon "feeds" }}<span>{{ t "menu.feeds" }}{{ if gt .countErrorFeeds 0 }} <strong class="feed-errors">{{ .countErrorFeeds }}</strong>{{ end }}</span>
         </a></li>
+                    <li><button type="button" data-statistics>{{ icon "history" }}{{ if eq .language "it_IT" }}Statistiche di lettura{{ else }}Reading statistics{{ end }}</button></li>
                     <li><a href="{{ routePath "/history" }}" data-page="history" {{ if eq .menu "history" }}aria-current="page"{{ end }}>{{ icon "history" }}{{ t "menu.history" }}</a></li>
                     <li><a href="{{ routePath "/categories" }}" data-page="categories" {{ if eq .menu "categories" }}aria-current="page"{{ end }}>{{ icon "categories" }}{{ t "menu.categories" }}</a></li>
                     <li><a href="{{ routePath "/subscribe" }}">{{ icon "add-feed" }}{{ t "menu.add_feed" }}</a></li>
