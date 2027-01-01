@@ -11,10 +11,14 @@
         <header class="item-header" dir="auto" {{ with or .Language .Feed.Language }}lang="{{ . }}"{{ end }}>
             <h2 id="entry-title-{{ .ID }}" class="item-title">
                 <a href="{{ template "entry_url" dict "page" $ "entry" . }}" {{ if and $.user.AlwaysOpenExternalLinks $.user.OpenExternalLinksInNewTab }}target="_blank"{{ end }}>
-                    {{ .Title }}
+                    {{ if .SearchTitle }}{{ searchHeadline .SearchTitle }}{{ else }}{{ .Title }}{{ end }}
                 </a>
             </h2>
-            {{ with entryPreview . }}<p class="item-preview" dir="auto">{{ . }}</p>{{ end }}
+            {{ if .SearchContent }}
+                <p class="item-preview search-preview" dir="auto">{{ searchHeadline .SearchContent }}</p>
+            {{ else }}
+                {{ with entryPreview . }}<p class="item-preview" dir="auto">{{ . }}</p>{{ end }}
+            {{ end }}
         </header>
     </article>
     {{ end }}

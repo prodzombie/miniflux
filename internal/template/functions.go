@@ -6,6 +6,7 @@ package template // import "miniflux.app/v2/internal/template"
 import (
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"math"
 	"net/mail"
@@ -43,6 +44,7 @@ func (f *funcMap) Map() template.FuncMap {
 		"formatFileSize":   formatFileSize,
 		"dict":             dict,
 		"truncate":         truncate,
+		"searchHeadline":   searchHeadline,
 		"entryPreview":     entryPreview,
 		"isEmail":          isEmail,
 		"baseURL":          config.Opts.BaseURL,
@@ -193,6 +195,24 @@ func entryPreview(entry *model.Entry) string {
 		return ""
 	}
 	return preview
+}
+
+func searchHeadline(text string) template.HTML {
+	var out strings.Builder
+	for {
+		before, rest, found := strings.Cut(text, "<mark>")
+		match, after, closed := strings.Cut(rest, "</mark>")
+		if !found || !closed {
+			out.WriteString(html.EscapeString(text))
+			break
+		}
+		out.WriteString(html.EscapeString(before))
+		out.WriteString("<mark>")
+		out.WriteString(html.EscapeString(match))
+		out.WriteString("</mark>")
+		text = after
+	}
+	return template.HTML(out.String())
 }
 
 func truncate(str string, max int) string {

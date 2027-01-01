@@ -6,6 +6,7 @@ package storage // import "miniflux.app/v2/internal/storage"
 import (
 	"database/sql"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type EntryQueryBuilder struct {
 	offset          int
 	fetchEnclosures bool
 	contentColumn   string
+	searchArg       int
 }
 
 type entrySortExpression struct {
@@ -56,11 +58,11 @@ func searchResultOrder(arg int) string {
 	return fmt.Sprintf("ts_rank(e.document_vectors, websearch_to_tsquery($%d)) DESC, e.published_at DESC, e.id DESC", arg)
 }
 
-// WithRankedSearchQuery orders web search results by relevance, then newest first.
+// WithRankedSearchQuery adds highlighted excerpts and orders web results by relevance, then newest first.
 func (e *EntryQueryBuilder) WithRankedSearchQuery(query string) *EntryQueryBuilder {
 	if query != "" {
-		arg := e.filterSearchQuery(query)
-		e.sortExpressions = append(e.sortExpressions, entrySortExpression{expression: searchResultOrder(arg)})
+		e.searchArg = e.filterSearchQuery(query)
+		e.sortExpressions = append(e.sortExpressions, entrySortExpression{expression: searchResultOrder(e.searchArg)})
 	}
 	return e
 }
@@ -339,6 +341,14 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 		countColumn = "count(*) OVER(),"
 	}
 
+	searchColumns := ""
+	if e.searchArg != 0 {
+		searchColumns = fmt.Sprintf(`,
+			ts_headline(e.title, websearch_to_tsquery($%[1]d), 'StartSel=<mark>, StopSel=</mark>, HighlightAll=true'),
+			ts_headline(regexp_replace(left(e.content, 500000), '<[^>]*>', ' ', 'g'),
+				websearch_to_tsquery($%[1]d), 'StartSel=<mark>, StopSel=</mark>, MaxWords=18, MinWords=6, MaxFragments=1')`, e.searchArg)
+	}
+
 	query := `
 		SELECT
 			` + countColumn + `
@@ -379,7 +389,7 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 			f.webhook_url,
 			fi.icon_id,
 			i.external_id AS icon_external_id,
-			u.timezone
+			u.timezone` + searchColumns + `
 		FROM
 			entries e
 		INNER JOIN
@@ -454,6 +464,9 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 			&tz,
 		}
 
+		if e.searchArg != 0 {
+			dest = append(dest, &entry.SearchTitle, &entry.SearchContent)
+		}
 		if withCount {
 			dest = append([]any{&totalCount}, dest...)
 		}
@@ -461,6 +474,17 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 		err := rows.Scan(dest...)
 		if err != nil {
 			return nil, 0, fmt.Errorf("store: unable to fetch entry row: %v", err)
+		}
+
+		if e.searchArg != 0 {
+			if !strings.Contains(entry.SearchTitle, "<mark>") {
+				entry.SearchTitle = ""
+			}
+			if strings.Contains(entry.SearchContent, "<mark>") {
+				entry.SearchContent = html.UnescapeString(entry.SearchContent)
+			} else {
+				entry.SearchContent = ""
+			}
 		}
 
 		if entry.Tags == nil {

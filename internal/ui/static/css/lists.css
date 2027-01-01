@@ -2,6 +2,16 @@
     margin-bottom: 0;
 }
 
+.item-preview.search-preview { -webkit-line-clamp: 4; }
+
+.search-preview mark,
+.item-title mark {
+    color: light-dark(#211700, #171000);
+    background: light-dark(#ffe08a, #f3c95b);
+    border-radius: 0.15em;
+    padding-inline: 0.08em;
+}
+
 .article-list-heading {
     display: flex;
     align-items: center;

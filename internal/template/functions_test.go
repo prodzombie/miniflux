@@ -62,6 +62,18 @@ func TestEntryPreview(t *testing.T) {
 	}
 }
 
+func TestSearchHeadline(t *testing.T) {
+	for _, test := range []struct{ input, want string }{
+		{`<mark>café</mark> <script> <img src=x onerror=alert(1)>`, `<mark>café</mark> &lt;script&gt; &lt;img src=x onerror=alert(1)&gt;`},
+		{`<mark><b></mark> & <mark>日</mark>`, `<mark>&lt;b&gt;</mark> &amp; <mark>日</mark>`},
+		{`<mark>broken`, `&lt;mark&gt;broken`},
+	} {
+		if got := string(searchHeadline(test.input)); got != test.want {
+			t.Errorf("searchHeadline(%q) = %q, want %q", test.input, got, test.want)
+		}
+	}
+}
+
 func TestTruncate(t *testing.T) {
 	scenarios := []struct {
 		name     string

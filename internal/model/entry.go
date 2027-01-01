@@ -45,6 +45,9 @@ type Entry struct {
 	Enclosures  EnclosureList `json:"enclosures"`
 	Feed        *Feed         `json:"feed,omitempty"`
 	Tags        []string      `json:"tags"`
+
+	SearchTitle   string `json:"-"`
+	SearchContent string `json:"-"`
 }
 
 func NewEntry() *Entry {
