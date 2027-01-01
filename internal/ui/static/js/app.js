@@ -760,11 +760,8 @@ function handleFetchOriginalContentAction() {
             }
 
             if (data.content && data.reading_time) {
-                if (!articleHTMLPolicy) {
-                    articleHTMLPolicy = trustedTypes.createPolicy('html', {createHTML: html => html});
-                }
-                document.querySelector(".entry-content").innerHTML = articleHTMLPolicy.createHTML(data.content);
-                window.Studio?.refreshArticle?.();
+                window.Studio.render(document.querySelector(".entry-content"),data.content);
+                window.Studio.refreshArticle?.(data.content);
                 const entryReadingtimeElement = document.querySelector(".entry-reading-time");
                 if (entryReadingtimeElement) {
                     entryReadingtimeElement.textContent = data.reading_time;

@@ -284,6 +284,7 @@
     }
 
     async function replay() {
+        if (!navigator.onLine || document.hidden) return;
         if (!S.csrf) await identify();
         for (;;) {
             const item = await transaction(false, tables => request(tables.outbox.openCursor()).then(c =>
@@ -328,9 +329,18 @@
                     tables.documents.put(indexRow({...entry,...data}));
                 };
             } else if (action === "remove") tables.documents.delete([body.kind,body.key]);
-            else tables.documents.put({kind:body.kind,key:body.key,value:body.value});
+            else {
+                tables.documents.put({kind:body.kind,key:body.key,value:body.value});
+                if (metadata) {
+                    const row = indexRow(metadata);
+                    const current = tables.documents.get([row.kind,row.key]);
+                    current.onsuccess = () => {
+                        if (!current.result) tables.documents.put(row);
+                    };
+                }
+            }
         });
-        changed();
+        if (action !== "activity") changed();
         if (!document.hidden && navigator.onLine) exclusive(replay).catch(retry);
     }
 
@@ -368,7 +378,7 @@
         if (entry.revision && old?.revision === entry.revision) return;
         const raw = entry.content == null ? await S.api("content?id=" + entry.id) : entry;
         if (raw.id !== entry.id || typeof raw.content !== "string") throw Error("Invalid article");
-        const saved = {...entry,...raw,content:await prepare(raw),pinned:Boolean(old?.pinned)};
+        const saved = {...old,...entry,...raw,content:await prepare(raw),pinned:Boolean(old?.pinned)};
         await putEntry(saved,important);
         S.cached.add(entry.id);
         if (!raw.content.includes("<img")) return;
@@ -416,6 +426,7 @@
             };
         });
         if (!applied) return false;
+        S.cached = new Set(await transaction(false,tables => request(tables.entries.getAllKeys())));
         changed();
         const marked = new Set(Object.values(data.bookmark || {}).map(b => b.entry_id));
         const important = e => Boolean(e.starred || marked.has(e.id) || data.progress?.[e.id]?.percent < 100);
@@ -429,6 +440,7 @@
             }
         }
         await Promise.all([worker(),worker(),worker()]);
+        changed();
         if (failed) S.toast(t("Some articles are unavailable offline","Alcuni articoli non sono disponibili offline"),t("Retry","Riprova"),sync);
         else S.prefer("lastDownload",Date.now());
         return true;

@@ -19,7 +19,7 @@
         }
         if (++ticks % 2) return;
         words ??= S.article.textContent.trim().split(/\s+/).length;
-        if (batch && now-Date.parse(batch.at)>15000) flush();
+        if (batch && (now-Date.parse(batch.at)>15000 || Math.floor(now/3600000)!==Math.floor(Date.parse(batch.at)/3600000))) flush();
         batch ??= {id,words,at:new Date(now).toISOString(),seconds:0,completed:false};
         batch.seconds++;
         if (finish && !completed && ticks>=10) {

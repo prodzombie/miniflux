@@ -43,14 +43,25 @@ let articleHTMLPolicy;
     const button = (label,fn) => el("button",{type:"button",onClick:async e => {
         try { await fn(e); } catch (err) { warn(err); }
     }},label);
+    let requests = new AbortController();
+    window.addEventListener("pagehide", () => requests.abort());
+    window.addEventListener("pageshow", () => {
+        if (requests.signal.aborted) requests = new AbortController();
+    });
     async function api(path, data) {
+        requests.signal.throwIfAborted();
         const headers = {"X-Studio-User": String(S.uid)};
-        const options = {headers, cache:"no-store", redirect:"error", credentials:"same-origin"};
+        const options = {headers, keepalive:true, cache:"no-store", redirect:"error", credentials:"same-origin"};
         if (data) {
             headers["X-Csrf-Token"] = S.csrf;
             headers["Content-Type"] = "application/json";
             options.method = "POST";
             options.body = JSON.stringify({...data, expected_user_id:S.uid});
+            if (new TextEncoder().encode(options.body).byteLength > 60000) options.keepalive = false;
+        }
+        if (path.startsWith("content?")) {
+            options.keepalive = false;
+            options.signal = requests.signal;
         }
         const response = await fetch(base + "/studio/" + path, options);
         if (!response.ok) throw Error(t("Sync failed", "Sincronizzazione non riuscita") + " (" + response.status + ")");

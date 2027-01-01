@@ -180,7 +180,7 @@
         }
         if (values.starred && local) {
             const entry = entries.get(id) || previous;
-            S.cache(entry).catch(S.warn);
+            if (!S.cached.has(id)) S.cache(entry).catch(S.warn);
         }
         if (undo) {
             const message = key === "status" ? (values.status === "read" ? t("Read","Letto") : t("Unread","Da leggere")) :
@@ -214,7 +214,7 @@
         const mark = existing || {kind:"bookmark",key:S.uuid(),value:{...anchor(lines,paragraphs.indexOf(p)),
             entry_id:current.id,title:current.title,feed:current.feed,updated:new Date().toISOString()}};
         const remove = marks.some(doc => doc.key === mark.key);
-        await S.write(remove ? "remove" : "put",remove ? {kind:"bookmark",key:mark.key} : mark);
+        await S.write(remove ? "remove" : "put",remove ? {kind:"bookmark",key:mark.key} : mark,current);
         marks = marks.filter(doc => doc.key !== mark.key);
         if (!remove) marks.unshift(mark);
         paint();
@@ -349,7 +349,7 @@
             const p = paragraphs[paragraph];
             const position = p ? {...anchor(lines,paragraph),fraction:(innerHeight/3-p.getBoundingClientRect().top)/Math.max(p.offsetHeight,1)} : {};
             const value = {...position,percent:finish ? 100 : percent(S.article.getBoundingClientRect()),updated:new Date().toISOString()};
-            S.write("put",{kind:"progress",key:String(current.id),value}).catch(S.warn);
+            S.write("put",{kind:"progress",key:String(current.id),value},current).catch(S.warn);
         }
         for (const event of ["wheel","touchmove","keydown","pointerdown"]) {
             window.addEventListener(event,e => {
@@ -419,7 +419,11 @@
         const next = bar.querySelector("a.reader-next");
         if (next) item.append(el("a",{class:"next-article",href:next.href,"data-reader-link":true},
             el("small",{},t("Next article","Articolo successivo")+" →"),el("strong",{},next.title)));
-        S.refreshArticle = () => { setupCode(); bindParagraphs(); };
+        S.refreshArticle = content => {
+            if (content && local) S.cache({...current,content,revision:null}).catch(S.warn);
+            setupCode();
+            bindParagraphs();
+        };
         S.refreshArticle();
         let pointer;
         S.article.addEventListener("pointerdown",e => {
@@ -477,6 +481,7 @@
             const rows = [...entries.values()].sort((a,b) => Date.parse(b.published)-Date.parse(a.published));
             list.replaceChildren();
             for (const e of rows) {
+                if (!S.cached.has(e.id)) continue;
                 if (view==="starred" ? !e.starred : view==="search" ?
                     ![e.title,e.feed].join(" ").toLowerCase().includes(search.value.toLowerCase()) :
                     e.hidden || e.status!=="unread") continue;

@@ -8,6 +8,14 @@ for (const engine of [chromium,webkit]) {
     const browser = await engine.launch();
     const context = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     const page = await context.newPage();
+    await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+            if (!document.querySelector(".paragraph-pin")) return;
+            performance.mark("reader-ready");
+            observer.disconnect();
+        });
+        observer.observe(document,{subtree:true,childList:true});
+    });
     page.setDefaultTimeout(7000);
     const errors = [];
     page.on("pageerror",error => { console.error(error); errors.push(error.message); });
@@ -37,6 +45,7 @@ for (const engine of [chromium,webkit]) {
         await page.locator(".studio-panel header button").click();
         await page.locator(".item-title a").filter({hasText:"part 2"}).first().click();
         await page.locator(".paragraph-pin").first().waitFor({state:"attached"});
+        console.log(engine.name(),"reader ready (ms)",await page.evaluate(()=>Math.round(performance.getEntriesByName("reader-ready")[0].startTime)));
         assert.equal(await page.locator("[data-toggle-status]").getAttribute("data-value"),"unread");
         await page.locator(".reader-display").click();
         await page.locator(".studio-panel input").first().fill("21");

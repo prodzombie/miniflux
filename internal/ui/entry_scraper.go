@@ -4,7 +4,6 @@
 package ui // import "miniflux.app/v2/internal/ui"
 
 import (
-	"miniflux.app/v2/internal/reader/sanitizer"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"miniflux.app/v2/internal/locale"
 	"miniflux.app/v2/internal/mediaproxy"
 	"miniflux.app/v2/internal/reader/processor"
+	"miniflux.app/v2/internal/reader/sanitizer"
 )
 
 func improvesExcerpt(original, extracted string) bool {
@@ -70,14 +70,20 @@ func (h *handler) fetchContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := processor.ProcessEntryWebPage(feed, entry, user); err != nil {
+		if automatic {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		response.JSONServerError(w, r, err)
 		return
 	}
 
 	if automatic {
-		if improvesExcerpt(original, entry.Content) {
-			err = h.store.ExpandSavedEntry(entry, original)
+		if !improvesExcerpt(original, entry.Content) {
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
+		err = h.store.ExpandSavedEntry(entry, original)
 	} else {
 		err = h.store.UpdateEntryTitleAndContent(entry)
 	}

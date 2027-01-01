@@ -63,7 +63,9 @@ function initializeReadingNavigation() {
         return;
     }
     if (origin && origin.list === location.href) {
-        window.addEventListener("pageshow", () => window.scrollTo(0, origin.scroll), { once: true });
+        const restore = () => window.scrollTo(0,origin.scroll);
+        if (document.readyState === "complete") restore();
+        else window.addEventListener("pageshow", restore, {once:true});
     }
 }
 
