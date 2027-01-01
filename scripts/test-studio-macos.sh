@@ -153,6 +153,7 @@ if [[ ! -d node_modules/playwright ]]; then
     npm install --prefix "$work" --ignore-scripts --no-audit --no-fund playwright@1.65.1
     "$work/node_modules/.bin/playwright" install chromium webkit
 fi
+check purge-test-account env -i "PATH=$PATH" "HOME=$work" "DATABASE_URL=$db/studio_smoke?sslmode=disable" "$work/miniflux" -purge-reader-notes studio
 check browsers env "STUDIO_ARTIFACTS=$artifacts" "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
 pg <<'SQL'
 INSERT INTO users (username,password,theme,timezone,language)

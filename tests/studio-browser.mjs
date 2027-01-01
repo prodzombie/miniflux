@@ -85,6 +85,28 @@ for (const engine of [chromium,webkit]) {
         await eventually(async()=> (await Studio.api("periods")).length>0);
         await page.goto(base+"/starred");
         await page.locator(".item-title a").filter({hasText:"part 2"}).first().waitFor();
+        const remaining = await page.evaluate(async()=>{
+            await Studio.ready;
+            await Studio.sync();
+            await new Promise((resolve,reject)=>{
+                const open = indexedDB.open("miniflux-reader:"+Studio.base);
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const db = open.result;
+                    const tx = db.transaction(["documents","outbox"],"readwrite");
+                    const note = {kind:"note",key:"legacy",value:{quote:"old highlight"}};
+                    tx.objectStore("documents").put(note);
+                    tx.objectStore("outbox").add({action:"put",body:{...note,token:Studio.uuid()}});
+                    tx.onabort = () => reject(tx.error);
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                };
+            });
+            await Studio.sync();
+            return (await Studio.documents()).map(d=>d.kind);
+        });
+        assert.ok(!remaining.includes("note") && !remaining.includes("legacyNote"));
+        assert.equal(remaining.filter(kind=>kind==="bookmark").length,2);
+        assert.ok(remaining.includes("progress"));
         await page.evaluate(async()=>{
             const docs=await Studio.api("docs");
             for (const key of Object.keys(docs.bookmark)) await Studio.api("remove",{kind:"bookmark",key,token:Studio.uuid()});
