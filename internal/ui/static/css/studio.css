@@ -11,6 +11,13 @@
     overscroll-behavior: contain;
 }
 .studio-panel::backdrop { background: #0003; }
+.studio-panel search {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    padding-block: 8px;
+}
+.studio-panel search input[type=search] { margin: 0; }
 .studio-panel header, .sr-actions {
     display: flex;
     align-items: center;
@@ -40,7 +47,7 @@
 .sr-slider input { grid-column: 1 / -1; width: 100%; accent-color: var(--ink); }
 .studio-toast {
     position: fixed;
-    bottom: calc(var(--bar-bottom) + .75rem);
+    bottom: calc(var(--search-space, var(--bar-bottom)) + .75rem);
     inset-inline: 0;
     margin-inline: auto;
     max-width: 94%;
@@ -63,7 +70,8 @@
 .passages blockquote { margin: 0 0 .5rem; border-inline-start: 3px solid var(--muted); padding-inline-start: .8rem; }
 .passages small, .resume small, .next-article small { color: var(--muted); }
 .passages { margin-block: 1rem; }
-body[data-offline-base] main { padding-block: calc(1rem + var(--top-inset)) calc(2rem + var(--bar-bottom)); }
+body[data-offline-base] main { padding-top: calc(1rem + var(--top-inset)); }
+body[data-offline-base] main:not(:has(> .bottom-search)) { padding-bottom: calc(2rem + var(--bar-bottom)); }
 body[data-offline-base] .item-meta { justify-content: space-between; }
 body[data-offline-base] main > h1 { margin-bottom: 1rem; }
 .resume-block:not(:empty) { padding-top: 1rem; }

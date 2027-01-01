@@ -243,8 +243,45 @@
         p.querySelector(".paragraph-pin")?.focus({preventScroll:true});
     }
 
+    function searchField(placeholder, query = "") {
+        const value = document.querySelector("main .bottom-search input[type=search]")?.value ?? query;
+        const input = el("input",{type:"search",placeholder,"aria-label":placeholder,value});
+        input.onkeydown = e => {
+            if (e.key === "Enter" && !e.isComposing) input.blur();
+        };
+        return input;
+    }
+
+    let searchSize;
+    function trackSearch(bar) {
+        if (!searchSize) {
+            const style = document.documentElement.style;
+            searchSize = new ResizeObserver(([entry]) => {
+                style.setProperty("--search-height",entry.target.offsetHeight+"px");
+            });
+            const viewport = window.visualViewport;
+            function position() {
+                const inset = viewport.scale === 1 ? window.innerHeight - viewport.height - viewport.offsetTop : 0;
+                style.setProperty("--keyboard-inset",Math.max(0,inset)+"px");
+            }
+            viewport?.addEventListener("resize",position);
+            viewport?.addEventListener("scroll",position);
+            if (viewport) position();
+        }
+        searchSize.disconnect();
+        searchSize.observe(bar);
+    }
+
+    function bottomSearch(input) {
+        const bar = el("search",{class:"bottom-search"},el("div",{},input));
+        trackSearch(bar);
+        return bar;
+    }
+    const globalSearch = document.querySelector(".bottom-search");
+    if (globalSearch) trackSearch(globalSearch);
+
     function markList(articleOnly) {
-        const search = el("input",{type:"search",placeholder:t("Search passages","Cerca nei passaggi")});
+        const search = searchField(t("Search passages","Cerca nei passaggi"));
         const list = el("div",{class:"passages"});
         function renderList() {
             const q = search.value.toLowerCase().trim();
@@ -277,7 +314,7 @@
         }
         search.oninput = renderList;
         renderList();
-        return [search,list];
+        return articleOnly ? [list,el("search",{},search)] : [bottomSearch(search),list];
     }
 
     function applyLayout() {
@@ -470,7 +507,7 @@
             return;
         }
         const list = el("div",{class:"items"});
-        const search = el("input",{type:"search",placeholder:labels.search,value:main.querySelector("input[type=search]")?.value ?? params.get("q") ?? ""});
+        const search = searchField(labels.search,params.get("q") ?? "");
         function filter() {
             const rows = [...entries.values()].sort((a,b) => Date.parse(b.published)-Date.parse(a.published));
             list.replaceChildren();
@@ -495,7 +532,7 @@
         filter();
         const top = el("section",{class:"resume-block"});
         if (view === "unread") resume(top);
-        main.replaceChildren(heading,top,...(view==="search" ? [search] : []),list);
+        main.replaceChildren(heading,top,...(view==="search" ? [bottomSearch(search)] : []),list);
     }
 
     function shellArticle(entry) {

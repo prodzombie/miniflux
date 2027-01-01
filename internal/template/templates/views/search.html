@@ -7,11 +7,11 @@
 {{ end }}
 
 {{ define "content"}}
-<search role="search">
+<search class="bottom-search" role="search">
     <form class="search-form" action="{{ routePath "/search" }}" aria-label="{{ t "page.search.title" }}">
         <div class="search-input-row">
             <input type="search" name="q" id="search-input" aria-label="{{ t "search.label" }}" placeholder="{{ t "search.placeholder" }}" {{ if $.searchQuery }}value="{{ .searchQuery }}"{{ else }}autofocus{{ end }} required>
-            <button type="submit" class="button button-primary" data-label-loading="{{ t "form.submit.loading" }}">{{ t "search.submit" }}</button>
+            <button type="submit" aria-label="{{ t "search.submit" }}">{{ icon "search" }}</button>
         </div>
         <label class="search-filter"><input type="checkbox" name="unread" value="1" {{ if $.searchUnreadOnly }}checked{{ end }}> {{ t "menu.show_only_unread_entries" }}</label>
     </form>

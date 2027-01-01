@@ -40,7 +40,7 @@ body[data-mark-as-read-on-view] {
     padding-bottom: calc(32px + var(--bar-bottom));
 }
 
-main, .page-header, .topbar-inner, .flash-message, .flash-error-message {
+main, .page-header, .topbar-inner, .flash-message, .flash-error-message, .bottom-search > * {
     width: min(100%, var(--content-width) + 2 * var(--gutter));
     padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
     margin-inline: auto;
@@ -252,8 +252,32 @@ h3 { font-size: 1.0625rem; }
 .hide-read-items .item-status-read:not(.current-item, .pending-read) { display: none; }
 .entry-swipe { touch-action: pan-y pinch-zoom; transition: transform 0s ease-out; }
 .entry-swipe:has(.actions-menu[open]) { touch-action: auto; }
-.search-input-row { display: flex; gap: 12px; align-items: center; }
-
+html:has(main > .bottom-search) {
+    --search-bottom: max(var(--bar-bottom), var(--keyboard-inset, 0px));
+    --search-space: calc(var(--search-bottom) + var(--search-height, 8rem));
+    scroll-padding-bottom: calc(var(--search-space) + 12px);
+}
+body:has(main > .bottom-search) {
+    padding-bottom: calc(var(--search-space) + 16px);
+}
+.bottom-search {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--search-bottom);
+    z-index: 10;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    padding-block: 10px 12px;
+}
+.bottom-search:has(.search-filter) { padding-top: 0; }
+.search-input-row { position: relative; }
+.search-input-row button {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 44px;
+}
+.search-form { display: flex; flex-direction: column-reverse; }
 .search-filter { display: flex; align-items: center; gap: 8px; }
 
 fieldset { min-inline-size: 0; border: none; margin-block-end: 24px; }
@@ -276,7 +300,8 @@ input:not([type=checkbox],[type=radio],[type=hidden],[type=submit]), textarea, s
 input:read-only:not([type=checkbox],[type=radio],[type=submit],[type=file]), textarea:read-only { background: var(--subtle); }
 input[type=checkbox], input[type=radio] { inline-size: 18px; block-size: 18px; accent-color: var(--ink); vertical-align: middle; }
 label:has(input:is([type=checkbox],[type=radio])) { min-height: 44px; padding-block: 10px; }
-.search-input-row input[type=search] { margin: 0; }
+.bottom-search input[type=search] { margin: 0; }
+.search-input-row input[type=search] { padding-inline-end: 44px; }
 textarea { resize: vertical; }
 .code-input, code, pre { font-family: ui-monospace, "SF Mono", monospace; }
 .code-input-autogrow { field-sizing: content; min-height: 3.4em; }

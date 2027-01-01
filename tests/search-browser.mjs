@@ -20,7 +20,35 @@ for (const engine of [chromium, webkit]) {
         await page.waitForFunction(() => window.Studio?.pref("lastDownload", 0) > 0);
 
         const search = base + "/search?q=lighthouse&unread=1";
-        await page.goto(search);
+        await page.setViewportSize({width: 375, height: 812});
+        await page.locator("[data-page=search]").click();
+        const field = page.locator("#search-input");
+        await field.fill("lighthouse");
+        await page.locator(".search-filter input").check();
+        const nav = await page.locator(".primary-nav").boundingBox();
+        const box = await field.boundingBox();
+        assert.ok(box.y + box.height <= nav.y && nav.y - box.y - box.height < 20);
+        await page.locator(".search-input-row button").click();
+        await page.waitForURL(search);
+        assert.equal(await field.inputValue(), "lighthouse");
+        assert.ok(await page.locator(".search-filter input").isChecked());
+        if (process.env.STUDIO_ARTIFACTS) {
+            await page.screenshot({path: process.env.STUDIO_ARTIFACTS + "/" + engine.name() + "-search.png"});
+        }
+        await field.focus();
+        await page.evaluate(() => {
+            Object.defineProperty(visualViewport, "height", {value: 400, configurable: true});
+            visualViewport.dispatchEvent(new Event("resize"));
+            window.scrollTo(0, document.body.scrollHeight);
+        });
+        const bar = await page.locator(".bottom-search").boundingBox();
+        const last = await page.locator(".entry-item").last().boundingBox();
+        assert.ok(Math.abs(bar.y + bar.height - 400) < 1 && last.y + last.height <= bar.y);
+        await page.evaluate(() => {
+            delete visualViewport.height;
+            visualViewport.dispatchEvent(new Event("resize"));
+        });
+        await page.setViewportSize({width: 1280, height: 800});
         const titles = page.locator(".item-title a");
         assert.deepEqual((await titles.allTextContents()).map(s => s.trim()), ["Lighthouse journal", "Visible article 8"]);
         assert.equal(await titles.first().locator("mark").innerText(), "Lighthouse");

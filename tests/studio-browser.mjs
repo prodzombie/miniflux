@@ -85,6 +85,9 @@ for (const engine of [chromium,webkit]) {
         await page.goto(base+"/unread");
         await page.locator(".resume-block").waitFor({state:"attached"});
         assert.equal(await page.locator(".resume").count(),0);
+        await page.goto(base+"/search");
+        await page.locator(".bottom-search input").fill("part 2");
+        assert.deepEqual(await page.locator(".item-title a").allInnerTexts(),["Field notes part 2"]);
         await page.goto(base+"/starred");
         await page.locator(".item-title a").filter({hasText:"part 2"}).click();
         await meter.waitFor({state:"attached"});
@@ -97,6 +100,13 @@ for (const engine of [chromium,webkit]) {
         await page.locator(".passages a").first().waitFor();
         assert.equal(await page.locator(".passages a").count(),2);
         await shot("bookmarks");
+        const field = page.locator(".bottom-search input");
+        const box = await field.boundingBox();
+        const nav = await page.locator(".primary-nav").boundingBox();
+        assert.ok(box.y+box.height<=nav.y && nav.y-box.y-box.height<20);
+        await field.fill("Paragraph 2");
+        assert.equal(await page.locator(".passages a").count(),1);
+        await field.press("Enter");
         await page.locator(".passages a").first().click();
         await page.locator("p.bookmarked").first().waitFor();
         const href = page.url();
