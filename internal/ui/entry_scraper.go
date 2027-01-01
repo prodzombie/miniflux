@@ -4,7 +4,10 @@
 package ui // import "miniflux.app/v2/internal/ui"
 
 import (
+	"miniflux.app/v2/internal/reader/sanitizer"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
@@ -12,6 +15,16 @@ import (
 	"miniflux.app/v2/internal/mediaproxy"
 	"miniflux.app/v2/internal/reader/processor"
 )
+
+func improvesExcerpt(original, extracted string) bool {
+	before := strings.Fields(sanitizer.StripTags(original))
+	after := strings.Join(strings.Fields(sanitizer.StripTags(extracted)), " ")
+	if len(after) <= len(strings.Join(before, " ")) {
+		return false
+	}
+	prefix := strings.TrimRight(strings.Join(before[:min(8, len(before))], " "), "… .")
+	return strings.Contains(strings.ToLower(after), strings.ToLower(prefix))
+}
 
 func (h *handler) fetchContent(w http.ResponseWriter, r *http.Request) {
 	loggedUserID := request.UserID(r)
@@ -49,12 +62,26 @@ func (h *handler) fetchContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	original := entry.Content
+	automatic := r.URL.Query().Has("saved")
+	if automatic && (!entry.Starred || feed.Crawler || r.Header.Get("X-Studio-User") != strconv.FormatInt(loggedUserID, 10)) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	if err := processor.ProcessEntryWebPage(feed, entry, user); err != nil {
 		response.JSONServerError(w, r, err)
 		return
 	}
 
-	if err := h.store.UpdateEntryTitleAndContent(entry); err != nil {
+	if automatic {
+		if improvesExcerpt(original, entry.Content) {
+			err = h.store.ExpandSavedEntry(entry, original)
+		}
+	} else {
+		err = h.store.UpdateEntryTitleAndContent(entry)
+	}
+	if err != nil {
 		response.JSONServerError(w, r, err)
 		return
 	}

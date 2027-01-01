@@ -268,12 +268,31 @@
         });
     }
 
+    const running = new Set();
+    async function expand(id) {
+        if (running.has(id)) return;
+        running.add(id);
+        try {
+            const response = await fetch(base+"/entry/download/"+id+"?saved",{
+                method:"POST",redirect:"error",headers:{"X-Csrf-Token":S.csrf,"X-Studio-User":String(S.uid)}
+            });
+            if (response.ok && response.status!==204) await cache({id});
+            await transaction(true,tables => tables.documents.delete(["expand",String(id)]));
+        } finally {
+            running.delete(id);
+        }
+    }
+
     async function replay() {
         if (!S.csrf) await identify();
         for (;;) {
             const item = await transaction(false, tables => request(tables.outbox.openCursor()).then(c =>
                 c && {key:c.key, ...c.value}));
-            if (!item) return;
+            if (!item) {
+                const jobs = await transaction(false,tables => request(tables.documents.getAll(IDBKeyRange.bound(["expand"],["expand",[]]))));
+                for (const job of jobs) expand(Number(job.key)).catch(() => {});
+                return;
+            }
             const {action,body} = item;
             if (body.kind === "note") { await identify(); continue; }
             const result = await S.api(action,body);
@@ -300,6 +319,8 @@
             tables.account.put(uuid(),"revision");
             tables.outbox.add({action,body});
             if (action === "state") {
+                if (body.starred) tables.documents.put({kind:"expand",key:String(body.id),value:true});
+                else if (body.starred === false) tables.documents.delete(["expand",String(body.id)]);
                 const current = tables.documents.get(["index",String(body.id)]);
                 current.onsuccess = () => {
                     const entry = current.result?.value || metadata || {id:body.id};

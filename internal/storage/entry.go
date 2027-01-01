@@ -52,6 +52,14 @@ func (s *Storage) CountAllEntries() (map[string]int64, error) {
 
 // UpdateEntryTitleAndContent updates entry title and content.
 func (s *Storage) UpdateEntryTitleAndContent(entry *model.Entry) error {
+	return s.updateEntryText(entry, nil)
+}
+
+func (s *Storage) ExpandSavedEntry(entry *model.Entry, original string) error {
+	return s.updateEntryText(entry, &original)
+}
+
+func (s *Storage) updateEntryText(entry *model.Entry, original *string) error {
 	truncatedTitle, truncatedContent := truncateTitleAndContentForTSVectorField(entry.Title, entry.Content)
 	query := `
 		UPDATE
@@ -62,7 +70,7 @@ func (s *Storage) UpdateEntryTitleAndContent(entry *model.Entry) error {
 			reading_time=$3,
 			document_vectors = setweight(to_tsvector($4), 'A') || setweight(to_tsvector($5), 'B')
 		WHERE
-			id=$6 AND user_id=$7
+			id=$6 AND user_id=$7 AND ($8::text IS NULL OR (starred AND coalesce(content,'')=$8))
 	`
 
 	if _, err := s.db.Exec(
@@ -73,7 +81,7 @@ func (s *Storage) UpdateEntryTitleAndContent(entry *model.Entry) error {
 		truncatedTitle,
 		truncatedContent,
 		entry.ID,
-		entry.UserID); err != nil {
+		entry.UserID, original); err != nil {
 		return fmt.Errorf(`store: unable to update entry #%d: %v`, entry.ID, err)
 	}
 
