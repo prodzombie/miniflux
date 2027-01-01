@@ -51,7 +51,16 @@ for (const engine of [chromium,webkit]) {
         await page.locator(".reader-display").click();
         await page.locator(".studio-panel input").first().fill("21");
         await page.locator(".studio-panel header button").click();
-        await page.locator(".entry-content p").first().tap();
+        async function bookmark(index) {
+            const paragraph = page.locator(".entry-content p").nth(index);
+            const pin = paragraph.locator(".paragraph-pin");
+            assert.equal(await pin.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
+            await paragraph.tap();
+            await page.waitForFunction(i=>getComputedStyle(document.querySelectorAll(".paragraph-pin")[i]).pointerEvents==="auto",index);
+            assert.equal(await pin.getAttribute("aria-pressed"),"false");
+            await pin.tap();
+        }
+        await bookmark(0);
         await page.locator("p.bookmarked").waitFor();
         await shot("reader");
         await page.locator("[data-toggle-starred]").click();
@@ -60,7 +69,7 @@ for (const engine of [chromium,webkit]) {
         await page.reload();
         await page.locator("p.bookmarked").waitFor();
         assert.equal(await page.locator(".entry-content").evaluate(node=>getComputedStyle(node).fontSize),"21px");
-        await page.locator(".entry-content p").nth(1).tap();
+        await bookmark(1);
         await page.waitForFunction(()=>document.querySelectorAll("p.bookmarked").length===2);
         await page.evaluate(()=>{window.dispatchEvent(new Event("touchmove"));window.scrollTo(0,1600);});
         await eventually(async()=> (await Studio.documents()).some(d=>d.kind==="progress" && d.value.percent>0 && d.value.percent<100));

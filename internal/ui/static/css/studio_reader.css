@@ -34,20 +34,20 @@ body:has(.entry) main { --content-width: var(--reader-width,680px); }
     top: 0;
     inset-inline-end: 100%;
     width: var(--gutter);
+    padding: 0;
+    display: grid;
+    justify-items: center;
+    align-items: start;
+    padding-top: .42em;
     color: light-dark(#b55422,#ffac7b);
     opacity: 0;
+    pointer-events: none;
 }
-.paragraph-pin::before {
-    content: "";
-    position: absolute;
-    top: .42em;
-    left: calc(50% - 5px);
-    width: 10px;
-    height: 15px;
-    clip-path: polygon(0 0,100% 0,100% 100%,50% 75%,0 100%);
-    background: currentColor;
+.entry-content .paragraph-pin:is(.revealed, :focus-visible, [aria-pressed="true"]) {
+    opacity: 1;
+    pointer-events: auto;
 }
-.entry-content :is(.bookmarked .paragraph-pin, .paragraph-pin:focus-visible) { opacity: 1; }
+.paragraph-pin[aria-pressed="true"] .icon { fill: currentColor; }
 .reader-bar:has([aria-label].reader-display) :is(.reader-previous,.reader-next) { display:none; }
 .sr-meter {
     position: fixed;

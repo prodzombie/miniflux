@@ -227,7 +227,8 @@
         lines = paragraphs.map(p => normalized(p.textContent));
         paragraphs.forEach(p => {
             if (p.querySelector(".paragraph-pin")) return;
-            const pin = button("",e => { e.stopPropagation(); return toggle(p); });
+            const pin = button("",() => toggle(p));
+            pin.append(icon("bookmark"));
             pin.className = "paragraph-pin";
             pin.setAttribute("aria-label",t("Bookmark paragraph","Segnalibro sul paragrafo"));
             p.append(pin);
@@ -272,7 +273,7 @@
                 list.append(el("section",{},link,remove));
             }
             if (!list.children.length) list.append(el("p",{},q ? t("No results","Nessun risultato") :
-                t("Tap a paragraph to bookmark it.","Tocca un paragrafo per aggiungere un segnalibro.")));
+                t("Tap a paragraph, then the bookmark icon in the margin.","Tocca un paragrafo, poi l’icona del segnalibro a margine.")));
         }
         search.oninput = renderList;
         renderList();
@@ -425,20 +426,10 @@
             bindParagraphs();
         };
         S.refreshArticle();
-        let pointer;
-        S.article.addEventListener("pointerdown",e => {
-            pointer = {x:e.clientX,y:e.clientY,time:Date.now(),valid:e.isPrimary && e.button===0};
-        });
-        S.article.addEventListener("pointermove",e => {
-            if (pointer && Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>9) pointer.valid = false;
-        });
-        S.article.addEventListener("pointercancel",() => { pointer = null; });
-        S.article.addEventListener("click",e => {
-            const p = e.target.closest("p");
-            if (!p || !paragraphs.includes(p) || e.target.closest("button,a,pre,code,img,video,audio,input,select,textarea") ||
-                !pointer?.valid || Date.now()-pointer.time>400 || !getSelection()?.isCollapsed) return;
-            pointer = null;
-            toggle(p).catch(S.warn);
+        document.addEventListener("click",e => {
+            S.article.querySelector(".paragraph-pin.revealed")?.classList.remove("revealed");
+            if (!S.article.contains(e.target) || e.target.closest("button,a,pre,code,img,video,audio,input,select,textarea") || !getSelection()?.isCollapsed) return;
+            e.target.closest("p")?.querySelector(".paragraph-pin")?.classList.add("revealed");
         });
         trackProgress(item);
     }
