@@ -326,9 +326,11 @@
         S.show(t("Reading settings","Aspetto"),...controls);
     }
     function trackProgress(item) {
+        const status = item.querySelector("[data-toggle-status]");
+        const unread = () => status?.dataset.value === "unread";
         const meter = el("progress",{class:"sr-meter",max:100,value:0,"aria-label":t("Progress","Progresso")});
         item.append(meter);
-        const saved = progress.get(current.id);
+        const saved = unread() && progress.get(current.id);
         const mark = marks.find(m => "#bookmark-"+encodeURIComponent(m.key) === location.hash);
         if (mark) jump(mark);
         else if (saved?.percent > 0 && saved.percent < 100 && !location.hash.startsWith("#bookmark-")) {
@@ -346,6 +348,7 @@
         function save() {
             if (!dirty) return;
             dirty = false;
+            if (!unread()) return;
             const paragraph = paragraphs.findLastIndex(p => p.getBoundingClientRect().top <= innerHeight/3);
             const p = paragraphs[paragraph];
             const position = p ? {...anchor(lines,paragraph),fraction:(innerHeight/3-p.getBoundingClientRect().top)/Math.max(p.offsetHeight,1)} : {};
@@ -367,7 +370,7 @@
                 bars(scrollY>last && scrollY>100 && rect.bottom>innerHeight && !item.querySelector("details[open]"));
                 last = scrollY;
             }
-            if (finish || scrollY < 10) return;
+            if (finish || scrollY < 10 || !unread()) return;
             dirty = true;
             clearTimeout(timer);
             timer = setTimeout(save,350);
@@ -434,7 +437,7 @@
         trackProgress(item);
     }
     function resume(container) {
-        const active = [...progress].filter(([id,p]) => p.percent>0 && p.percent<100 && entries.has(id))
+        const active = [...progress].filter(([id,p]) => p.percent>0 && p.percent<100 && entries.get(id)?.status==="unread")
             .sort((a,b) => b[1].updated.localeCompare(a[1].updated));
         container.replaceChildren();
         if (!active.length) return;

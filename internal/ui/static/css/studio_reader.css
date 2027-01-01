@@ -59,6 +59,7 @@ body:has(.entry) main { --content-width: var(--reader-width,680px); }
     accent-color: var(--ink);
     z-index: 15;
 }
+.entry:has([data-toggle-status][data-value="read"]) .sr-meter { display: none; }
 .sr-meter::-webkit-progress-bar { background: transparent; }
 .sr-meter::-webkit-progress-value { background: var(--ink); }
 .reading-down :is(.reader-bar,.topbar):not(:focus-within) { transform: translateY(105%); }
