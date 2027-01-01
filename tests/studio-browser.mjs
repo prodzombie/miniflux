@@ -23,6 +23,7 @@ async function visualChecks(page, engine) {
         for (const colorScheme of ["light","dark"]) {
             await page.emulateMedia({colorScheme});
             for (const view of views) {
+                if (engine === webkit) await page.waitForTimeout(125);
                 await page.evaluate(id=>window.Studio.open(id),view);
                 const screen = page.locator(".studio-panel");
                 await screen.locator("#studio-title").waitFor();
@@ -193,6 +194,7 @@ for (const engine of [chromium, webkit]) {
         await dialog.getByRole("link", {name: /^(Editions|Edizioni)$/}).click();
         await dialog.locator(".sa-row").filter({hasText: "Test edition"})
             .getByRole("button", {name: /^(Read|Leggi)$/}).first().click();
+        await dialog.locator(".sa-edition-title").filter({hasText:"Test edition"}).waitFor();
         await dialog.getByRole("button", {name: /^(Save offline|Salva offline)$/}).waitFor();
         await dialog.locator(".sa-row").filter({hasText: "Field notes part 1"})
             .getByRole("button", {name: /^(Read|Leggi)$/}).first().click();

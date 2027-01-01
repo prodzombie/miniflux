@@ -116,6 +116,8 @@ try {
     assert.deepEqual(await count(), [2, 3, 3, 0]);
 
     await context.setOffline(true);
+    await page.goto(base + "unread/entry/1");
+    await page.getByText("First version", {exact: true}).waitFor();
     await page.goto(base + "offline");
     await button("Frozen issue").click();
     await button("Article 99").click();
@@ -123,7 +125,8 @@ try {
     await page.goto(base + "offline?session=active");
     await button("Article 52").waitFor();
     assert.deepEqual(await page.locator("section button").allTextContents(), ["Article 52", "Article 51"]);
-    await page.goto(base + "unread/entry/1");
+    await button("Offline library").click();
+    await button("Article 1").click();
     await button("Edit").click();
     await page.locator("textarea").fill("Offline edit");
     await button("Save note").click();
@@ -148,7 +151,15 @@ try {
     uid = 2;
     await page.goto(base + "unread");
     await page.waitForFunction(() => window.Studio?.pref("offlineSync", 0) > 0);
-    assert.deepEqual(await count(), [1, 0, 1, 0]);
+    assert.deepEqual(await count(), [2, 0, 1, 0]);
+    assert.deepEqual(await page.evaluate(async () => {
+        const db = await new Promise(resolve => {
+            const req = indexedDB.open("miniflux-reader:/reader");
+            req.onsuccess = () => resolve(req.result);
+        });
+        const keys = db.transaction("account").objectStore("account").getAllKeys();
+        return new Promise(resolve => { keys.onsuccess = () => resolve(keys.result); });
+    }), ["revision", "uid"]);
     await button("Log out").click();
     await page.getByText("Signed out").waitFor();
     assert.deepEqual(await count(), [0, 0, 0, 0]);
