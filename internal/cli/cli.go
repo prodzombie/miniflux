@@ -75,6 +75,7 @@ func Parse() {
 	flag.BoolVar(&flagRefreshFeeds, "refresh-feeds", false, flagRefreshFeedsHelp)
 	flag.BoolVar(&flagRunCleanupTasks, "run-cleanup-tasks", false, flagRunCleanupTasksHelp)
 	flag.StringVar(&flagExportUserFeeds, "export-user-feeds", "", flagExportUserFeedsHelp)
+	purgeNotes := flag.String("purge-reader-notes", "", "Permanently remove legacy notes and highlights for this username")
 	flag.Parse()
 
 	cfg := config.NewConfigParser()
@@ -173,6 +174,13 @@ func Parse() {
 
 	if flagMigrate {
 		if err := database.Migrate(db); err != nil {
+			printErrorAndExit(err)
+		}
+		return
+	}
+
+	if *purgeNotes != "" {
+		if err := store.PurgeReaderNotes(*purgeNotes); err != nil {
 			printErrorAndExit(err)
 		}
 		return

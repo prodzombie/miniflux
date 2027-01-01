@@ -391,14 +391,10 @@ func (s *Storage) ArchiveEntries(status string, interval time.Duration, limit in
 				starred is false AND
 				share_code='' AND
 				created_at < now() - $2::interval
-				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id
-					AND d.kind IN ('snooze','collection','pin') AND d.key=entries.id::text
-					AND (d.kind!='snooze' OR studio_snooze_until(d.data)>now()))
-				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id
-					AND ((d.kind='session' AND d.data->>'finished' IS DISTINCT FROM 'true'
-						AND d.data->'queue' @> jsonb_build_array(jsonb_build_object('id',entries.id)))
-						OR (d.kind='series' AND d.data->'ids' @> to_jsonb(entries.id))))
-			ORDER BY created_at ASC
+				AND NOT EXISTS (SELECT FROM studio_docs d WHERE d.user_id=entries.user_id AND
+                    ((d.kind='bookmark' AND d.data->>'entry_id'=entries.id::text)
+                      OR (d.kind='progress' AND d.key=entries.id::text AND d.data->'percent'>'0'::jsonb AND d.data->'percent'<'100'::jsonb)))
+                ORDER BY created_at ASC
 			FOR UPDATE SKIP LOCKED
 			LIMIT $3
 		), deleted AS (
@@ -463,7 +459,7 @@ func (s *Storage) SetEntriesStatusAndCountVisible(userID int64, entryIDs []int64
 		FROM updated u
 			JOIN feeds f ON (f.id = u.feed_id)
 			JOIN categories c ON (c.id = f.category_id)
-		WHERE NOT f.hide_globally AND NOT c.hide_globally AND studio_visible($2,u.id,f.id)
+		WHERE NOT f.hide_globally AND NOT c.hide_globally
 	`
 	var visible int
 	if err := s.db.QueryRow(query, status, userID, pq.Array(entryIDs)).Scan(&visible); err != nil {
@@ -581,8 +577,6 @@ func (s *Storage) MarkGloballyVisibleFeedsAsRead(userID int64) error {
 			AND entries.status=$3
 			AND feeds.hide_globally IS FALSE
 			AND categories.hide_globally IS FALSE
-			AND (NOT EXISTS (SELECT FROM studio_docs WHERE user_id=$2 AND kind IN ('snooze','quiet'))
-				OR studio_visible(entries.user_id,entries.id,entries.feed_id))
 	`
 	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread)
 	if err != nil {
@@ -627,14 +621,6 @@ func (s *Storage) MarkFeedAsRead(userID, feedID int64, before time.Time) error {
 
 // MarkCategoryAsRead updates all category entries to the read status.
 func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time) error {
-	return s.markCategoryAsRead(userID, categoryID, before, false)
-}
-
-func (s *Storage) MarkVisibleCategoryAsRead(userID, categoryID int64, before time.Time) error {
-	return s.markCategoryAsRead(userID, categoryID, before, true)
-}
-
-func (s *Storage) markCategoryAsRead(userID, categoryID int64, before time.Time, visibleOnly bool) error {
 	query := `
 		UPDATE
 			entries
@@ -655,11 +641,8 @@ func (s *Storage) markCategoryAsRead(userID, categoryID int64, before time.Time,
 			published_at < $4
 		AND
 			feeds.category_id=$5
-		AND
-			(NOT $6::boolean OR NOT EXISTS (SELECT FROM studio_docs WHERE user_id=$2 AND kind IN ('snooze','quiet'))
-				OR studio_visible(entries.user_id,entries.id,entries.feed_id))
 	`
-	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread, before, categoryID, visibleOnly)
+	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread, before, categoryID)
 	if err != nil {
 		return fmt.Errorf(`store: unable to mark category entries as read: %v`, err)
 	}

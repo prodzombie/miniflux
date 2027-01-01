@@ -28,7 +28,6 @@ func (s *Storage) GetNavMetadata(userID int64) (NavMetadata, error) {
 			    AND e.status = 'unread'
 			    AND f.hide_globally IS FALSE
 			    AND c.hide_globally IS FALSE
-			    AND ` + studioVisibility + `
 			) AS count_unread,
 			(SELECT EXISTS(
 				SELECT 1

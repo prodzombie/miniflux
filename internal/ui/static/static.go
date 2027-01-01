@@ -94,7 +94,7 @@ func GenerateStylesheetsBundles() error {
 	for bundleName, srcFiles := range bundles {
 		var buffer bytes.Buffer
 
-		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css", "css/studio.css", "css/studio_lists.css", "css/studio_archive.css", "css/studio_reader.css") {
+		for _, srcFile := range append(srcFiles, "css/common.css", "css/lists.css", "css/reader.css", "css/management.css", "css/studio.css", "css/studio_reader.css") {
 			fileData, err := stylesheetFiles.ReadFile(srcFile)
 			if err != nil {
 				return err
@@ -127,8 +127,6 @@ func GenerateJavascriptBundles(webauthnEnabled bool) error {
 			"js/app.js",
 			"js/studio.js",
 			"js/studio_offline.js",
-			"js/studio_lists.js",
-			"js/studio_archive.js",
 			"js/studio_reader.js",
 		},
 		"offline-reader": {"js/studio_offline.js"},

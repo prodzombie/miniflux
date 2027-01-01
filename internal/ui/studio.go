@@ -37,14 +37,10 @@ func (h *handler) readingStudio(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot complete reader request", http.StatusBadRequest)
 		return
 	}
-	if book, ok := data.([]byte); ok {
-		w.Header().Set("Content-Type", "application/epub+zip")
-		w.Header().Set("Content-Disposition", "attachment; filename=Miniflux.epub")
-		w.Write(book)
-		return
+	if r.PathValue("action") == "identity" {
+		data.(map[string]any)["csrf"] = request.WebSession(r).CSRF()
 	}
-	switch r.PathValue("action") {
-	case "content", "edition", "history":
+	if r.PathValue("action") == "content" {
 		if raw, ok := data.(json.RawMessage); ok {
 			data, err = studioMedia(raw)
 			if err != nil {

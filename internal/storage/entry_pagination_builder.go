@@ -101,12 +101,6 @@ func (e *entryPaginationBuilder) WithTags(tags []string) *entryPaginationBuilder
 	return e
 }
 
-func (e *entryPaginationBuilder) WithStudioVisibility() *entryPaginationBuilder {
-	e.conditions = append(e.conditions, studioVisibility)
-	return e
-}
-
-// WithGloballyVisible adds global visibility to the condition.
 func (e *entryPaginationBuilder) WithGloballyVisible() *entryPaginationBuilder {
 	e.conditions = append(e.conditions, "not c.hide_globally")
 	e.conditions = append(e.conditions, "not f.hide_globally")

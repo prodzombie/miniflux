@@ -28,7 +28,6 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
 		WithGloballyVisible().
-		WithStudioVisibility().
 		WithContentPreview().
 		GetEntriesWithCount()
 	if err != nil {
@@ -45,7 +44,6 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 			WithSorting("id", user.EntryDirection).
 			WithLimit(user.EntriesPerPage).
 			WithGloballyVisible().
-			WithStudioVisibility().
 			WithContentPreview().
 			GetEntriesWithCount()
 		if err != nil {
@@ -63,7 +61,6 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 			WithSorting("id", "DESC").
 			WithLimit(5).
 			WithGloballyVisible().
-			WithStudioVisibility().
 			WithContentPreview().
 			GetEntries()
 		if err != nil {

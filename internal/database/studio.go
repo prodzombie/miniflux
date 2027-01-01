@@ -15,7 +15,10 @@ var studioSQL string
 //go:embed studio_v2.sql
 var studioV2SQL string
 
-var studioMigrations = [...]string{studioSQL, studioV2SQL}
+//go:embed studio_v3.sql
+var studioV3SQL string
+
+var studioMigrations = [...]string{studioSQL, studioV2SQL, studioV3SQL}
 
 func migrateStudio(db *sql.DB) error {
 	tx, err := db.Begin()
