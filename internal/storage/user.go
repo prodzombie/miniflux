@@ -105,7 +105,7 @@ func (s *Storage) CreateUser(userCreationRequest *model.UserCreationRequest) (*m
 			cjk_reading_speed,
 			default_home_page,
 			categories_sorting_order,
-			mark_read_on_view,
+			mark_read_on_view, reader_on_end,
 			media_playback_rate,
 			block_filter_entry_rules,
 			keep_filter_entry_rules,
@@ -150,7 +150,7 @@ func (s *Storage) CreateUser(userCreationRequest *model.UserCreationRequest) (*m
 		&user.CJKReadingSpeed,
 		&user.DefaultHomePage,
 		&user.CategoriesSortingOrder,
-		&user.MarkReadOnView,
+		&user.MarkReadOnView, &user.ReaderOnEnd,
 		&user.MediaPlaybackRate,
 		&user.BlockFilterEntryRules,
 		&user.KeepFilterEntryRules,
@@ -223,7 +223,7 @@ func (s *Storage) UpdateUser(user *model.User) error {
 				block_filter_entry_rules=$26,
 				keep_filter_entry_rules=$27,
 				always_open_external_links=$28,
-				open_external_links_in_new_tab=$29
+				open_external_links_in_new_tab=$29, reader_on_end=$31
 			WHERE
 				id=$30
 		`
@@ -259,7 +259,7 @@ func (s *Storage) UpdateUser(user *model.User) error {
 			user.KeepFilterEntryRules,
 			user.AlwaysOpenExternalLinks,
 			user.OpenExternalLinksInNewTab,
-			user.ID,
+			user.ID, user.ReaderOnEnd,
 		)
 		if err != nil {
 			return fmt.Errorf(`store: unable to update user: %v`, err)
@@ -294,7 +294,7 @@ func (s *Storage) UpdateUser(user *model.User) error {
 				block_filter_entry_rules=$25,
 				keep_filter_entry_rules=$26,
 				always_open_external_links=$27,
-				open_external_links_in_new_tab=$28
+				open_external_links_in_new_tab=$28, reader_on_end=$30
 			WHERE
 				id=$29
 		`
@@ -329,7 +329,7 @@ func (s *Storage) UpdateUser(user *model.User) error {
 			user.KeepFilterEntryRules,
 			user.AlwaysOpenExternalLinks,
 			user.OpenExternalLinksInNewTab,
-			user.ID,
+			user.ID, user.ReaderOnEnd,
 		)
 
 		if err != nil {
@@ -378,7 +378,7 @@ func (s *Storage) UserByID(userID int64) (*model.User, error) {
 			cjk_reading_speed,
 			default_home_page,
 			categories_sorting_order,
-			mark_read_on_view,
+			mark_read_on_view, reader_on_end,
 			mark_read_on_media_player_completion,
 			media_playback_rate,
 			block_filter_entry_rules,
@@ -421,7 +421,7 @@ func (s *Storage) UserByUsername(username string) (*model.User, error) {
 			cjk_reading_speed,
 			default_home_page,
 			categories_sorting_order,
-			mark_read_on_view,
+			mark_read_on_view, reader_on_end,
 			mark_read_on_media_player_completion,
 			media_playback_rate,
 			block_filter_entry_rules,
@@ -464,7 +464,7 @@ func (s *Storage) UserByField(field, value string) (*model.User, error) {
 			cjk_reading_speed,
 			default_home_page,
 			categories_sorting_order,
-			mark_read_on_view,
+			mark_read_on_view, reader_on_end,
 			mark_read_on_media_player_completion,
 			media_playback_rate,
 			block_filter_entry_rules,
@@ -515,7 +515,7 @@ func (s *Storage) UserByAPIKey(token string) (*model.User, error) {
 			u.cjk_reading_speed,
 			u.default_home_page,
 			u.categories_sorting_order,
-			u.mark_read_on_view,
+			u.mark_read_on_view, reader_on_end,
 			u.mark_read_on_media_player_completion,
 			media_playback_rate,
 			u.block_filter_entry_rules,
@@ -559,7 +559,7 @@ func (s *Storage) fetchUser(query string, args ...any) (*model.User, error) {
 		&user.CJKReadingSpeed,
 		&user.DefaultHomePage,
 		&user.CategoriesSortingOrder,
-		&user.MarkReadOnView,
+		&user.MarkReadOnView, &user.ReaderOnEnd,
 		&user.MarkReadOnMediaPlayerCompletion,
 		&user.MediaPlaybackRate,
 		&user.BlockFilterEntryRules,
@@ -613,7 +613,7 @@ func (s *Storage) Users() (model.Users, error) {
 			cjk_reading_speed,
 			default_home_page,
 			categories_sorting_order,
-			mark_read_on_view,
+			mark_read_on_view, reader_on_end,
 			mark_read_on_media_player_completion,
 			media_playback_rate,
 			block_filter_entry_rules,
@@ -658,7 +658,7 @@ func (s *Storage) Users() (model.Users, error) {
 			&user.CJKReadingSpeed,
 			&user.DefaultHomePage,
 			&user.CategoriesSortingOrder,
-			&user.MarkReadOnView,
+			&user.MarkReadOnView, &user.ReaderOnEnd,
 			&user.MarkReadOnMediaPlayerCompletion,
 			&user.MediaPlaybackRate,
 			&user.BlockFilterEntryRules,

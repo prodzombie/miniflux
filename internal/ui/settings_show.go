@@ -49,6 +49,13 @@ func (h *handler) showSettingsPage(w http.ResponseWriter, r *http.Request) {
 		OpenExternalLinksInNewTab: user.OpenExternalLinksInNewTab,
 	}
 
+	if user.ReaderOnEnd {
+		settingsForm.MarkReadBehavior = form.ReadAtEnd
+		if user.MarkReadOnMediaPlayerCompletion {
+			settingsForm.MarkReadBehavior = form.ReadAtEndWithMedia
+		}
+	}
+
 	view := view.New(h.tpl, r)
 	view.Set("form", settingsForm)
 	view.Set("readBehaviors", map[string]any{

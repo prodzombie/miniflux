@@ -29,6 +29,10 @@
 
         <label><input type="checkbox" name="show_reading_time" value="1" {{ if .form.ShowReadingTime }}checked{{ end }}> {{ t "form.prefs.label.show_reading_time" }}</label>
 
+        <label><input type="radio" name="mark_read_behavior" value="on-end" {{ if eq .form.MarkReadBehavior "on-end" }}checked{{end}}>
+            {{ if eq .language "it_IT" }}Alla fine della lettura{{ else }}At the end of the article{{ end }}</label>
+        <label><input type="radio" name="mark_read_behavior" value="on-end-media" {{ if eq .form.MarkReadBehavior "on-end-media" }}checked{{end}}>
+            {{ if eq .language "it_IT" }}Alla fine della lettura o al 90% della riproduzione audio/video{{ else }}At the end of the article or after 90% of media playback{{ end }}</label>
         <label><input type="radio" name="mark_read_behavior" value="{{ .readBehaviors.NoAutoMarkAsRead }}"
                       {{ if eq .form.MarkReadBehavior .readBehaviors.NoAutoMarkAsRead }}checked{{end}}                          > {{ t "form.prefs.label.mark_read_manually" }}</label>
         <label><input type="radio" name="mark_read_behavior" value="{{ .readBehaviors.MarkAsReadOnView }}"

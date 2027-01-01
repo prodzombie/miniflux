@@ -16,6 +16,8 @@ import (
 type markReadBehavior string
 
 const (
+	ReadAtEnd                                  markReadBehavior = "on-end"
+	ReadAtEndWithMedia                         markReadBehavior = "on-end-media"
 	NoAutoMarkAsRead                           markReadBehavior = "no-auto"
 	MarkAsReadOnView                           markReadBehavior = "on-view"
 	MarkAsReadOnViewButWaitForPlayerCompletion markReadBehavior = "on-view-but-wait-for-player-completion"
@@ -114,7 +116,8 @@ func (s *SettingsForm) Merge(user *model.User) *model.User {
 
 	MarkReadOnView, MarkReadOnMediaPlayerCompletion := extractMarkAsReadBehavior(s.MarkReadBehavior)
 	user.MarkReadOnView = MarkReadOnView
-	user.MarkReadOnMediaPlayerCompletion = MarkReadOnMediaPlayerCompletion
+	user.ReaderOnEnd = s.MarkReadBehavior == ReadAtEnd || s.MarkReadBehavior == ReadAtEndWithMedia
+	user.MarkReadOnMediaPlayerCompletion = MarkReadOnMediaPlayerCompletion || s.MarkReadBehavior == ReadAtEndWithMedia
 
 	return user
 }

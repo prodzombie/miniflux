@@ -34,17 +34,8 @@ func (h *handler) showUnreadEntryPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Make sure we always get the pagination in unread mode even if the page is refreshed.
-	if entry.Status == model.EntryStatusRead {
-		err = h.store.SetEntriesStatus(user.ID, []int64{entry.ID}, model.EntryStatusUnread)
-		if err != nil {
-			response.HTMLServerError(w, r, err)
-			return
-		}
-	}
-
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).
-		WithStatus(model.EntryStatusUnread).
+		WithStatusOrEntryID(model.EntryStatusUnread, entry.ID).
 		WithGloballyVisible().
 		Entries()
 	if err != nil {
@@ -64,10 +55,7 @@ func (h *handler) showUnreadEntryPage(w http.ResponseWriter, r *http.Request) {
 
 	if entry.ShouldMarkAsReadOnView(user) {
 		entry.Status = model.EntryStatusRead
-	}
 
-	// Restore entry read status if needed after fetching the pagination.
-	if entry.Status == model.EntryStatusRead {
 		err = h.store.SetEntriesStatus(user.ID, []int64{entry.ID}, model.EntryStatusRead)
 		if err != nil {
 			response.HTMLServerError(w, r, err)

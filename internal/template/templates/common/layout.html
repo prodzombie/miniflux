@@ -43,7 +43,7 @@
     {{ end }}
     {{ if .user }}
         {{ if not .user.KeyboardShortcuts }}data-disable-keyboard-shortcuts="true"{{ end }}
-        data-external="{{ .user.AlwaysOpenExternalLinks }}" data-wait-media="{{ .user.MarkReadOnMediaPlayerCompletion }}" data-studio-user="{{ .user.ID }}" data-studio-zone="{{ .user.Timezone }}"
+        data-read-end="{{ .user.ReaderOnEnd }}" data-external="{{ .user.AlwaysOpenExternalLinks }}" data-wait-media="{{ .user.MarkReadOnMediaPlayerCompletion }}" data-studio-user="{{ .user.ID }}" data-studio-zone="{{ .user.Timezone }}"
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
     {{ end }}>
 

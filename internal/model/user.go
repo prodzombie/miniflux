@@ -35,6 +35,7 @@ type User struct {
 	MediaPlaybackRate               float64    `json:"media_playback_rate"`
 	BlockFilterEntryRules           string     `json:"block_filter_entry_rules"`
 	KeepFilterEntryRules            string     `json:"keep_filter_entry_rules"`
+	ReaderOnEnd                     bool       `json:"-"`
 	MarkReadOnView                  bool       `json:"mark_read_on_view"`
 	MarkReadOnMediaPlayerCompletion bool       `json:"mark_read_on_media_player_completion"`
 	AlwaysOpenExternalLinks         bool       `json:"always_open_external_links"`
@@ -174,6 +175,7 @@ func (u *UserModificationRequest) Patch(user *User) {
 
 	if u.MarkReadOnView != nil {
 		user.MarkReadOnView = *u.MarkReadOnView
+		user.ReaderOnEnd = false
 	}
 
 	if u.MarkReadOnMediaPlayerCompletion != nil {

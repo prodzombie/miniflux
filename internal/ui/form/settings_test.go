@@ -5,6 +5,8 @@ package form // import "miniflux.app/v2/internal/ui/form"
 
 import (
 	"testing"
+
+	"miniflux.app/v2/internal/model"
 )
 
 func TestValid(t *testing.T) {
@@ -26,5 +28,19 @@ func TestValid(t *testing.T) {
 	err := settings.Validate()
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestReaderCompletionPreference(t *testing.T) {
+	for mode, expected := range map[markReadBehavior][3]bool{
+		ReadAtEnd:          {true, false, false},
+		ReadAtEndWithMedia: {true, false, true},
+		MarkAsReadOnView:   {false, true, false},
+		NoAutoMarkAsRead:   {false, false, false},
+	} {
+		user := (&SettingsForm{MarkReadBehavior: mode}).Merge(&model.User{ReaderOnEnd: true})
+		if got := [3]bool{user.ReaderOnEnd, user.MarkReadOnView, user.MarkReadOnMediaPlayerCompletion}; got != expected {
+			t.Errorf("%s: %v", mode, got)
+		}
 	}
 }
