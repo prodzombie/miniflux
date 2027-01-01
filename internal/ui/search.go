@@ -29,7 +29,7 @@ func (h *handler) showSearchPage(w http.ResponseWriter, r *http.Request) {
 	if searchQuery != "" {
 		searchEntries := func(offset int) (model.Entries, int, error) {
 			builder := h.store.NewEntryQueryBuilder(user.ID).
-				WithSearchQuery(searchQuery).
+				WithRankedSearchQuery(searchQuery).
 				WithContentPreview().
 				WithOffset(offset).
 				WithLimit(user.EntriesPerPage)

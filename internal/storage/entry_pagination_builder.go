@@ -21,14 +21,16 @@ type entryPaginationBuilder struct {
 	args       []any
 	entryID    int64
 	order      string
-	direction  string
+	reverse    bool
 }
 
-// WithSearchQuery adds full-text search query to the condition.
+// WithSearchQuery follows the same order as the web search results.
 func (e *entryPaginationBuilder) WithSearchQuery(query string) *entryPaginationBuilder {
 	if query != "" {
 		e.conditions = append(e.conditions, fmt.Sprintf("e.document_vectors @@ websearch_to_tsquery($%d)", len(e.args)+1))
 		e.args = append(e.args, query)
+		e.order = searchResultOrder(len(e.args))
+		e.reverse = false
 	}
 
 	return e
@@ -139,7 +141,7 @@ func (e *entryPaginationBuilder) Entries() (*model.Entry, *model.Entry, error) {
 
 	tx.Commit()
 
-	if e.direction == "desc" {
+	if e.reverse {
 		return nextEntry, prevEntry, nil
 	}
 
@@ -151,13 +153,13 @@ func (e *entryPaginationBuilder) getPrevNextID(tx *sql.Tx) (prevID int64, nextID
 		WITH entry_pagination AS (
 			SELECT
 				e.id,
-				lag(e.id) over (order by e.%[1]s asc, e.created_at asc, e.id desc) as prev_id,
-				lead(e.id) over (order by e.%[1]s asc, e.created_at asc, e.id desc) as next_id
+				lag(e.id) over result_order as prev_id,
+				lead(e.id) over result_order as next_id
 			FROM entries AS e
 			JOIN feeds AS f ON f.id=e.feed_id
 			JOIN categories c ON c.id = f.category_id
 			WHERE %[2]s
-			ORDER BY e.%[1]s asc, e.created_at asc, e.id desc
+			WINDOW result_order AS (ORDER BY %[1]s)
 		)
 		SELECT prev_id, next_id FROM entry_pagination AS ep WHERE %[3]s;
 	`
@@ -212,7 +214,7 @@ func (s *Storage) NewEntryPaginationBuilder(userID, entryID int64, order, direct
 		args:       []any{userID},
 		conditions: []string{"e.user_id = $1"},
 		entryID:    entryID,
-		order:      pq.QuoteIdentifier(order),
-		direction:  direction,
+		order:      fmt.Sprintf("e.%s asc, e.created_at asc, e.id desc", pq.QuoteIdentifier(order)),
+		reverse:    direction == "desc",
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
+
 	"miniflux.app/v2/internal/model"
 )
 
@@ -231,6 +233,91 @@ func TestGetEntryIDsStablePagination(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestRankedSearchResultsAndReaderNavigation(t *testing.T) {
+	store := newEntryQueryTestStorage(t)
+	_, err := store.db.Exec(`
+		UPDATE entries SET
+			document_vectors = CASE WHEN id IN (2, 3, 4) THEN setweight(to_tsvector('shared'), 'A')
+				ELSE setweight(to_tsvector('shared'), 'B') END,
+			published_at = CASE WHEN id IN (2, 3) THEN '2020-01-01'::timestamptz ELSE published_at END
+		WHERE id IN (1, 2, 3, 4, 5);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name       string
+		unreadOnly bool
+		want       []int64
+	}{
+		{"all", false, []int64{4, 3, 2, 1, 5}},
+		{"unread", true, []int64{4, 3, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			results := store.NewEntryQueryBuilder(1).WithRankedSearchQuery("shared").WithLimit(2)
+			if test.unreadOnly {
+				results.WithStatuses(model.EntryStatusUnread)
+			}
+			var ids []int64
+			for offset := 0; offset < len(test.want); offset += 2 {
+				entries, total, err := results.WithOffset(offset).GetEntriesWithCount()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if total != len(test.want) {
+					t.Fatalf("Got total %d, want %d", total, len(test.want))
+				}
+				for _, entry := range entries {
+					ids = append(ids, entry.ID)
+				}
+			}
+			if !slices.Equal(ids, test.want) {
+				t.Fatalf("Got IDs %v, want %v", ids, test.want)
+			}
+
+			for i, id := range ids {
+				var wantPrev, wantNext int64
+				if i > 0 {
+					wantPrev = ids[i-1]
+				}
+				if i+1 < len(ids) {
+					wantNext = ids[i+1]
+				}
+				if test.unreadOnly {
+					_, err := store.db.Exec(`
+						UPDATE entries SET status = CASE WHEN id = $1 THEN 'read' ELSE 'unread' END::entry_status
+						WHERE id = ANY($2)
+					`, id, pq.Int64Array(ids))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, direction := range []string{"asc", "desc"} {
+					reader := store.NewEntryPaginationBuilder(1, id, "created_at", direction).WithSearchQuery("shared")
+					if test.unreadOnly {
+						reader.WithStatusOrEntryID(model.EntryStatusUnread, id)
+					}
+					prev, next, err := reader.Entries()
+					if err != nil {
+						t.Fatal(err)
+					}
+					var prevID, nextID int64
+					if prev != nil {
+						prevID = prev.ID
+					}
+					if next != nil {
+						nextID = next.ID
+					}
+					if prevID != wantPrev || nextID != wantNext {
+						t.Fatalf("Neighbors for %d: got (%d, %d), want (%d, %d)", id, prevID, nextID, wantPrev, wantNext)
+					}
+				}
+			}
+		})
 	}
 }
 

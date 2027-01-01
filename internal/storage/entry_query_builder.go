@@ -52,20 +52,34 @@ func (e *EntryQueryBuilder) WithoutContent() *EntryQueryBuilder {
 	return e
 }
 
+func searchResultOrder(arg int) string {
+	return fmt.Sprintf("ts_rank(e.document_vectors, websearch_to_tsquery($%d)) DESC, e.published_at DESC, e.id DESC", arg)
+}
+
+// WithRankedSearchQuery orders web search results by relevance, then newest first.
+func (e *EntryQueryBuilder) WithRankedSearchQuery(query string) *EntryQueryBuilder {
+	if query != "" {
+		arg := e.filterSearchQuery(query)
+		e.sortExpressions = append(e.sortExpressions, entrySortExpression{expression: searchResultOrder(arg)})
+	}
+	return e
+}
+
 // WithSearchQuery adds full-text search query to the condition.
 func (e *EntryQueryBuilder) WithSearchQuery(query string) *EntryQueryBuilder {
 	if query != "" {
-		nArgs := len(e.args) + 1
-		e.conditions = append(e.conditions, fmt.Sprintf("e.document_vectors @@ websearch_to_tsquery($%d)", nArgs))
-		e.args = append(e.args, query)
-
-		// 0.0000001 = 0.1 / (seconds_in_a_day)
-
+		arg := e.filterSearchQuery(query)
 		e.sortExpressions = append(e.sortExpressions, entrySortExpression{
-			expression: fmt.Sprintf("ts_rank(document_vectors, websearch_to_tsquery($%d)) - extract (epoch from now() - published_at)::float * 0.0000001 DESC", nArgs),
+			expression: fmt.Sprintf("ts_rank(document_vectors, websearch_to_tsquery($%d)) - extract (epoch from now() - published_at)::float * 0.0000001 DESC", arg),
 		})
 	}
 	return e
+}
+
+func (e *EntryQueryBuilder) filterSearchQuery(query string) int {
+	e.args = append(e.args, query)
+	e.conditions = append(e.conditions, fmt.Sprintf("e.document_vectors @@ websearch_to_tsquery($%d)", len(e.args)))
+	return len(e.args)
 }
 
 // WithStarred adds starred filter.
