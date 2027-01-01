@@ -219,7 +219,8 @@
         if (result.conflict) {
             S.invalidate();
             if (kind === "session") throw Error(t("Session changed on another device. Reopen it.","Sessione modificata su un altro dispositivo. Riaprila."));
-            throw Error(t("This note changed on another device. Reopen notes.","Nota modificata su un altro dispositivo. Riapri le note."));
+            if (value != null) return {conflict:true};
+            throw Error(t("Note changed on another device. Nothing deleted. Reopen notes.","Nota modificata su un altro dispositivo. Nessuna eliminazione. Riapri le note."));
         }
         if (value == null) delete target[id];
         else target[id] = value;

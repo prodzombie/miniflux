@@ -342,6 +342,7 @@
     }
 
     let notes = {};
+    let notesRequest = 0;
     let selectedQuote;
     let highlight;
     const orphaned = new Set();
@@ -380,7 +381,7 @@
                 const range = document.createRange();
                 range.setStart(node, Math.max(0, start - offset));
                 range.setEnd(node, Math.min(node.length, end - offset));
-                const mark = el("mark", {"data-sr-note": key, tabindex: 0, role: "button", title: t("Edit note", "Modifica nota")});
+                const mark = el("mark", {"data-sr-note": key, "data-annotated": !!note.body, tabindex: 0, role: "button", title: t("Edit note", "Modifica nota")});
                 range.surroundContents(mark);
             }
         }
@@ -389,7 +390,7 @@
     function selectionChanged() {
         highlight.hidden = true;
         const selection = getSelection();
-        if (!selection?.rangeCount || selection.isCollapsed || S.panel.open) return;
+        if (!selection?.rangeCount || selection.isCollapsed || S.panel.open || document.querySelector(".sr-editor[open]")) return;
         const range = selection.getRangeAt(0);
         if (!S.article.contains(range.commonAncestorContainer) || !selection.toString().trim()) return;
         const {nodes, text} = textNodes();
@@ -407,82 +408,199 @@
             quote: text.slice(start, end), start, prefix: text.slice(Math.max(0, start - 64), start), suffix: text.slice(end, end + 64),
             tags: [], body: "",
         };
-        const position = range.getBoundingClientRect();
-        highlight.style.left = Math.max(8, Math.min(position.left, innerWidth - 180)) + "px";
-        highlight.style.top = Math.max(8, Math.min(position.top - 50, innerHeight - 60)) + "px";
         highlight.hidden = false;
+        const bounds = highlight.getBoundingClientRect();
+        const rect = range.getBoundingClientRect();
+        const left = rect.left + (rect.width - bounds.width) / 2;
+        highlight.style.left = Math.max(8, Math.min(left, innerWidth - bounds.width - 8)) + "px";
+        const top = rect.top > bounds.height + 16 ? rect.top - bounds.height - 8 : rect.bottom + 8;
+        highlight.style.top = Math.max(8, Math.min(top, innerHeight - bounds.height - 8)) + "px";
     }
 
-    function editNote(key, note = notes[key]) {
+    function reveal(key) {
+        const mark = S.article.querySelector('[data-sr-note="' + CSS.escape(key) + '"]');
+        if (!mark) return S.toast(t("Passage missing from current article", "Passaggio assente nell’articolo attuale"));
+        mark.focus({preventScroll: true});
+        mark.scrollIntoView({block: "center"});
+    }
+
+    async function persist(key, value, previous) {
+        const result = value ? await S.put("note", key, value, previous) : await S.remove("note", key, previous);
+        if (result?.conflict) {
+            await S.open("notes");
+            S.toast(t("Both versions saved. Review the two notes.", "Entrambe le versioni salvate. Confronta le due note."));
+            return;
+        }
+        if (value) notes[key] = value;
+        else delete notes[key];
+        if (S.article) paint();
+    }
+
+    function selectionTools() {
+        const mark = button(t("Highlight", "Evidenzia"), () => capture(false));
+        const add = button(t("Add note", "Aggiungi nota"), () => capture(true));
+        const menu = el("div", {class: "sr-highlight", hidden: true, role: "group", "aria-label": notesTitle}, mark, add);
+        menu.addEventListener("pointerdown", event => event.preventDefault());
+        async function capture(withNote) {
+            const quote = selectedQuote;
+            if (!quote || menu.hidden) return;
+            menu.hidden = true;
+            getSelection()?.removeAllRanges();
+            const match = Object.keys(notes).find(key => {
+                const note = notes[key];
+                return note.entry_id === S.id && note.quote === quote.quote && note.prefix === quote.prefix && note.suffix === quote.suffix;
+            });
+            if (match) return editNote(match);
+            const key = S.uuid();
+            if (withNote) return editNote(key, quote);
+            const value = {...quote, updated: new Date().toISOString()};
+            try {
+                await persist(key, value, null);
+                S.toast(t("Highlighted", "Evidenziato"), t("Undo", "Annulla"), async event => {
+                    event.currentTarget.disabled = true;
+                    await persist(key, null, value);
+                    S.toast(t("Highlight removed", "Evidenziazione rimossa"));
+                });
+            } catch (err) {
+                editNote(key, quote);
+                throw err;
+            }
+        }
+        return menu;
+    }
+
+    function editNote(key, note = notes[key], onSave) {
         const previous = notes[key] || null;
-        const body = el("textarea", {rows: 5, placeholder: t("Markdown note", "Nota in Markdown")});
-        body.value = note.body;
-        const tags = el("input", {value: note.tags.join(", "), placeholder: t("Tags separated by commas", "Tag separati da virgole")});
-        const save = button(t("Save", "Salva"), async () => {
-            save.disabled = remove.disabled = true;
-            const value = {...note, body: body.value, tags: tags.value.split(",").map(tag => tag.trim()).filter(Boolean), updated: new Date().toISOString()};
+        const body = el("textarea", {rows: 4, placeholder: t("Write a note…", "Scrivi una nota…"), autofocus: true});
+        body.value = note.body || "";
+        const originalTags = (note.tags || []).join(", ");
+        const tags = el("input", {value: originalTags, placeholder: t("Separate with commas", "Separa con virgole")});
+        const problem = el("p", {role: "alert", hidden: true});
+        const dirty = () => body.value !== (note.body || "") || tags.value !== originalTags;
+        const guard = event => {
+            if (dirty() || save.disabled) {
+                event.preventDefault();
+                event.returnValue = true;
+            }
+        };
+        function cancelEdit() {
+            if (!save.disabled && (!dirty() || confirm(t("Discard unsaved changes?", "Scartare le modifiche non salvate?")))) editor.close();
+        }
+        const cancel = button(t("Cancel", "Annulla"), cancelEdit);
+        const save = button(t("Save", "Salva"), () => submit(false));
+        save.className = "sr-save";
+        const remove = button(t("Delete", "Elimina"), () => submit(true));
+        remove.className = "sr-delete";
+        const editor = el("dialog", {class: "sr-editor", "aria-labelledby": "sr-editor-title"},
+            el("header", {}, cancel, el("h2", {id: "sr-editor-title"}, previous ? t("Edit note", "Modifica nota") : t("Add note", "Aggiungi nota")), save),
+            el("blockquote", {dir:"auto"}, note.quote),
+            el("label", {}, t("Note · Markdown", "Nota · Markdown"), body),
+            el("label", {}, "Tag", tags), problem, previous ? remove : null);
+        async function submit(deleting) {
+            if (save.disabled || deleting && !confirm(t("Delete this highlight and its note?", "Eliminare l’evidenziazione e la nota?"))) return;
+            const updated = new Date(Math.max(Date.now(), (Date.parse(note.updated) || 0) + 1)).toISOString();
+            const value = deleting ? null : {...note, body: body.value, updated,
+                tags: [...new Set(tags.value.split(",").map(tag => tag.trim().replace(/^#+/, "")).filter(Boolean))]};
+            save.disabled = remove.disabled = cancel.disabled = body.readOnly = tags.readOnly = true;
             try {
-                await S.put("note", key, value, previous);
-                notes[key] = value;
-                if (S.article) paint();
-                S.close();
+                await persist(key, value, previous);
             } catch (err) {
-                save.disabled = remove.disabled = false;
-                S.warn(err);
+                save.disabled = remove.disabled = cancel.disabled = body.readOnly = tags.readOnly = false;
+                problem.hidden = false;
+                problem.textContent = err.message;
+                return;
+            }
+            editor.close();
+            onSave?.();
+        }
+        editor.addEventListener("cancel", event => { event.preventDefault(); cancelEdit(); });
+        editor.addEventListener("keydown", event => {
+            event.stopPropagation();
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
+                event.preventDefault();
+                submit(false);
             }
         });
-        const remove = button(t("Delete", "Elimina"), async () => {
-            if (!confirm(t("Delete this highlight?", "Eliminare questa evidenziazione?"))) return;
-            save.disabled = remove.disabled = true;
-            try {
-                await S.remove("note", key, previous);
-                delete notes[key];
-                if (S.article) paint();
-                S.close();
-            } catch (err) {
-                save.disabled = remove.disabled = false;
-                S.warn(err);
-            }
-        });
-        S.show(notesTitle, el("blockquote", {}, note.quote), body, tags, row(save, notes[key] ? remove : null));
-        body.focus();
+        editor.addEventListener("close", () => {
+            window.removeEventListener("beforeunload", guard);
+            editor.remove();
+        }, {once: true});
+        window.addEventListener("beforeunload", guard);
+        document.body.append(editor);
+        editor.showModal();
     }
 
     function markdown(note) {
-        const tags = note.tags.map(tag => "#" + tag.replace(/[^\p{L}\d_/-]+/gu, "_")).join(" ");
+        const tags = (note.tags || []).map(tag => "#" + tag.replace(/[^\p{L}\d_/-]+/gu, "_")).join(" ");
         return ["## " + note.title, note.url, note.quote.split("\n").map(line => "> " + line).join("\n"), note.body, tags].join("\n\n");
     }
 
     async function library() {
-        await S.refresh();
-        notes = await S.all("note");
+        let local = Boolean(S.id);
+        let all;
+        S.invalidate();
+        const request = ++notesRequest;
+        const data = await S.all("note", S.id);
+        if (request !== notesRequest) return;
+        notes = data;
         if (S.article) paint();
-        const search = el("input", {type: "search", placeholder: t("Search notes, quotes and tags", "Cerca note, citazioni e tag")});
+        const hint = t("Search notes, quotes and tags", "Cerca note, citazioni e tag");
+        const search = el("input", {type: "search", placeholder: hint, "aria-label": hint});
         const list = el("div", {class: "sr-notes"});
+        const count = el("span", {role: "status", "aria-label": t("Results", "Risultati")});
+        const current = button(t("This article", "Questo articolo"), () => scope(true));
+        const entire = button(t("All notes", "Tutte le note"), () => scope(false));
+        async function scope(article) {
+            if (!article) {
+                entire.disabled = true;
+                try {
+                    all ??= await S.all("note");
+                } finally {
+                    entire.disabled = false;
+                }
+                if (!list.isConnected) return;
+                notes = all;
+            }
+            local = article;
+            render();
+        }
         let matches;
+        const edit = key => editNote(key, notes[key], render);
+        const random = button(t("Random highlight", "Citazione casuale"), () => edit(matches[Math.floor(Math.random() * matches.length)][0]));
+        const download = button(t("Export Markdown", "Esporta Markdown"), () => {
+            S.download("Miniflux.md", new Blob([matches.map(([, note]) => markdown(note)).join("\n\n---\n\n")], {type: "text/markdown"}));
+        });
         function render() {
-            const query = search.value.toLowerCase();
-            matches = Object.entries(notes).filter(([, note]) => [note.title, note.quote, note.body, ...note.tags].join(" ").toLowerCase().includes(query));
+            const query = search.value.trim().toLowerCase().replace(/^#/, "");
+            current.setAttribute("aria-pressed", String(local));
+            entire.setAttribute("aria-pressed", String(!local));
+            matches = Object.entries(notes).filter(([, note]) => (!local || note.entry_id === S.id) &&
+                [note.title, note.quote, note.body, ...(note.tags || [])].join(" ").toLowerCase().includes(query));
             matches.sort((a, b) => b[1].updated.localeCompare(a[1].updated));
             list.replaceChildren();
-            for (const [key, note] of matches) list.append(el("section", {},
-                el("h3", {}, note.title),
-                el("blockquote", {}, note.quote),
-                el("p", {}, note.body),
-                el("small", {}, note.tags.map(tag => "#" + tag).join(" ")),
-                orphaned.has(key) ? el("p", {}, t("Passage missing from current article", "Passaggio assente nell’articolo attuale")) : null,
-                row(button(t("Open article", "Apri articolo"), () => S.read(note.entry_id, "#note-" + key)),
-                    button(t("Edit", "Modifica"), () => editNote(key)))));
-            if (!matches.length) list.append(empty());
+            count.textContent = matches.length === 1 ? t("1 result", "1 risultato") : matches.length + t(" results", " risultati");
+            random.hidden = matches.length < 2;
+            download.hidden = !matches.length;
+            for (const [key, note] of matches) {
+                const here = note.entry_id === S.id && S.article;
+                const jump = button(here ? t("Show passage", "Vai al passaggio") : t("Open article", "Apri articolo"), () => {
+                    if (!here) return S.read(note.entry_id, "#note-" + key);
+                    S.close();
+                    reveal(key);
+                });
+                list.append(el("section", {},
+                    !local && el("h3", {}, note.title),
+                    el("blockquote", {dir: "auto"}, note.quote),
+                    note.body && el("p", {dir:"auto"}, note.body),
+                    note.tags?.length ? el("small", {}, note.tags.map(tag => "#" + tag).join(" ")) : null,
+                    row(orphaned.has(key) ? el("small", {}, t("Passage missing from current article", "Passaggio assente nell’articolo attuale")) : jump,
+                        button(t("Edit", "Modifica"), () => edit(key)))));
+            }
+            if (!matches.length) list.append(query ? empty() : el("p", {}, t("Select text in an article to highlight it or add a note.", "Seleziona il testo di un articolo per evidenziarlo o aggiungere una nota.")));
         }
         search.addEventListener("input", render);
-        S.showPage("notes", search, row(
-            button(t("Random highlight", "Citazione casuale"), () => {
-                if (matches.length) editNote(matches[Math.floor(Math.random() * matches.length)][0]);
-            }),
-            button(t("Export for Obsidian", "Esporta per Obsidian"), () => {
-                if (matches.length) S.download("Miniflux.md", new Blob([matches.map(([, note]) => markdown(note)).join("\n\n---\n\n")], {type: "text/markdown"}));
-            })), list);
+        S.showPage("notes", el("div", {class: "sr-note-filters"}, S.id ? row(current, entire) : null, search,
+            row(count, random, download)), list);
         render();
     }
 
@@ -637,6 +755,7 @@
     S.ready(() => {
         S.palette = palette;
         document.addEventListener("keydown", event => {
+            if (event.target.closest(".sr-editor")) return;
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
                 if (event.isComposing || event.target.closest("input,textarea,select,[contenteditable=true]")) return;
                 event.preventDefault();
@@ -656,13 +775,7 @@
         zen(S.pref("zen", false));
         setupCode();
         readingProgress();
-        highlight = button(t("Highlight", "Evidenzia"), () => {
-            getSelection().removeAllRanges();
-            editNote(S.uuid(), selectedQuote);
-        });
-        highlight.hidden = true;
-        highlight.classList.add("sr-highlight");
-        highlight.addEventListener("pointerdown", event => event.preventDefault());
+        highlight = selectionTools();
         document.body.append(highlight);
         document.addEventListener("selectionchange", selectionChanged);
         window.addEventListener("scroll", () => { highlight.hidden = true; }, {passive: true});
@@ -675,15 +788,15 @@
         }
         S.article.addEventListener("click", openMark);
         S.article.addEventListener("keydown", openMark);
+        const request = ++notesRequest;
         S.all("note",S.id).then(data => {
-            notes = data;
+            if (request !== notesRequest) return;
+            notes = {...data, ...notes};
             paint();
             if (location.hash.startsWith("#note-")) {
                 const key = location.hash.slice(6);
                 if (!notes[key]) return;
-                const mark = S.article.querySelector('[data-sr-note="' + CSS.escape(key) + '"]');
-                if (mark) mark.scrollIntoView({block: "center"});
-                else S.toast(t("Passage missing from current article", "Passaggio assente nell’articolo attuale"));
+                reveal(key);
             }
         }).catch(error);
     });

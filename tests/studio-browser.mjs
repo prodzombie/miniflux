@@ -39,6 +39,71 @@ async function visualChecks(page, engine) {
     }
 }
 
+async function annotations(page, engine) {
+    const menu = page.locator(".sr-highlight");
+    const editor = page.locator(".sr-editor");
+    const quote = "winter walk";
+    const mark = page.locator("mark[data-sr-note]").filter({hasText:quote});
+    const select = async () => {
+        await page.locator(".entry-content p").filter({hasText:quote}).first().evaluate((p, text) => {
+            const start = p.firstChild.data.indexOf(text);
+            const range = document.createRange();
+            range.setStart(p.firstChild, start);
+            range.setEnd(p.firstChild, start + text.length);
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+        }, quote);
+        await menu.waitFor();
+        assert.ok(await menu.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+    };
+    const screenshot = async name => {
+        if (artifacts) await page.screenshot({path:join(artifacts,engine.name()+"-annotation-"+name+".png")});
+    };
+    await select();
+    await screenshot("selection");
+    await menu.getByRole("button",{name:"Highlight",exact:true}).click();
+    await mark.waitFor();
+    assert.equal(await editor.count(),0);
+    await page.locator(".studio-toast").getByRole("button",{name:"Undo"}).click();
+    await mark.waitFor({state:"detached"});
+    await select();
+    await menu.getByRole("button",{name:"Add note"}).click();
+    await editor.locator("textarea").fill("Revisit this route in spring.");
+    await editor.locator("input").fill("river, #walk, river");
+    await screenshot("editor");
+    await editor.locator("textarea").press("Control+Enter");
+    await mark.waitFor();
+    await page.reload();
+    await mark.waitFor();
+    assert.equal(await mark.getAttribute("data-annotated"),"");
+    await mark.click();
+    assert.equal(await editor.locator("textarea").inputValue(),"Revisit this route in spring.");
+    assert.equal(await editor.locator("input").inputValue(),"river, walk");
+    await editor.locator("textarea").fill("Draft");
+    page.once("dialog", dialog => dialog.dismiss());
+    await editor.getByRole("button",{name:"Cancel"}).click();
+    assert.equal(await editor.locator("textarea").inputValue(),"Draft");
+    await editor.locator("textarea").fill("Revisit this route in spring.");
+    await editor.getByRole("button",{name:"Cancel"}).click();
+    await page.evaluate(() => Studio.open("notes"));
+    const panel = page.locator(".studio-panel");
+    await panel.getByRole("searchbox").fill("#walk");
+    await page.mouse.move(1,1);
+    const item = panel.locator(".sr-notes section").filter({hasText:quote});
+    await item.waitFor();
+    await screenshot("library");
+    await item.getByRole("button",{name:"Edit"}).click();
+    await editor.locator("textarea").fill("Bring a sketchbook.");
+    await editor.getByRole("button",{name:"Save"}).click();
+    await item.getByText("Bring a sketchbook.").waitFor();
+    await item.getByRole("button",{name:"Show passage"}).click();
+    assert.ok(await mark.evaluate(el => el === document.activeElement));
+    await mark.press("Enter");
+    page.once("dialog", dialog => dialog.accept());
+    await editor.getByRole("button",{name:"Delete"}).click();
+    await mark.waitFor({state:"detached"});
+}
+
 async function crossDevice(browser,page,id) {
     const peer = await browser.newPage();
     const other = await browser.newPage();
@@ -66,6 +131,20 @@ async function crossDevice(browser,page,id) {
             return [first.conflict,second.conflict,notes[key].body,notes[command.conflict_key].body,Object.values(notes).filter(n=>n.body==="mobile").length];
         },{key,previous});
         assert.deepEqual(copies,[true,true,"desktop","mobile",1]);
+        await page.evaluate(() => Studio.open("notes"));
+        const desktop = page.locator(".sr-notes section").filter({hasText:"desktop"});
+        await desktop.getByRole("button",{name:"Edit"}).click();
+        const editor = page.locator(".sr-editor");
+        await editor.locator("textarea").fill("Second device draft");
+        await peer.evaluate(async key => {
+            const note = (await Studio.api("docs")).note[key];
+            await Studio.put("note", key, {...note,body:"Newer remote version",updated:"v4"}, note);
+        },key);
+        await editor.getByRole("button",{name:"Save"}).click();
+        await editor.waitFor({state:"detached"});
+        await page.locator(".sr-notes").getByText("Newer remote version",{exact:true}).waitFor();
+        assert.equal(await page.locator(".sr-notes").getByText("Second device draft",{exact:true}).count(),1);
+        await page.evaluate(() => Studio.close());
         const isolated = await other.evaluate(async ({key,id})=>{
             const S=window.Studio;
             return [!!(await S.api("docs")).note?.[key],(await S.query({source:"ids",ids:[id]})).length];
@@ -215,6 +294,7 @@ for (const engine of [chromium, webkit]) {
         }
         await page.goto(base + "/unread/entry/" + result.ids[0]);
         if (engine===chromium) await crossDevice(browser,page,result.ids[0]);
+        await annotations(page,engine);
         await visualChecks(page,engine);
         assert.deepEqual(errors, []);
         console.log("PASS", engine.name());
