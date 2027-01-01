@@ -15,7 +15,6 @@ import (
 func runScheduler(store *storage.Storage, pool *worker.Pool) {
 	slog.Debug(`Starting background scheduler...`)
 
-
 	go feedScheduler(
 		store,
 		pool,

@@ -14,7 +14,7 @@ async function installShell() {
     if (!src) throw new Error("Offline script missing");
     const url = new URL(src, scope);
     if (!url.href.startsWith(scope) || url.origin !== self.location.origin) throw new Error("Invalid offline script");
-    const css = html.match(/href="([^"]+\/stylesheets\/[^"]+\.css)"/)?.[1];
+    const css = html.match(/href="([^"]*\/stylesheets\/[^"]+\.css)"/)?.[1];
     const script = await fetch(url.href, options);
     if (!script.ok) throw new Error("Offline script unavailable");
     const cache = await caches.open(cacheName);

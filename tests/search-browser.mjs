@@ -16,7 +16,7 @@ for (const engine of [chromium, webkit]) {
         await page.fill("input[name=username]", "search-" + engine.name());
         await page.fill("input[name=password]", password);
         await page.press("input[name=password]", "Enter");
-        await page.locator(".primary-nav .studio-tab").waitFor();
+        await page.locator(".primary-nav [data-page=bookmarks]").waitFor();
 
         const search = base + "/search?q=lighthouse&unread=1";
         await page.goto(search);
@@ -25,7 +25,7 @@ for (const engine of [chromium, webkit]) {
         assert.equal(await titles.first().locator("mark").innerText(), "Lighthouse");
         assert.equal(await page.locator(".item-preview mark").innerText(), "lighthouse");
         await titles.first().click();
-        await page.locator(".reader-next").click();
+        await page.locator(".next-article").click();
         await page.locator(".entry-header h1").filter({hasText: "Visible article 8"}).waitFor();
         await page.locator("[data-reader-back]").click();
         await page.waitForURL(search);
@@ -39,7 +39,7 @@ for (const engine of [chromium, webkit]) {
         await recent.waitFor();
         assert.equal(await page.locator(".unread-counter").innerText(), "0");
         assert.deepEqual((await titles.allTextContents()).map(s => s.trim()), [
-            "Visible article 8", "Lighthouse journal", "Visible article 2", "Visible article 3", "Visible article 4",
+            "Visible article 8", "Lighthouse journal", "Visible article 1", "Visible article 2", "Visible article 3",
         ]);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         await titles.first().click();

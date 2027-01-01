@@ -191,7 +191,7 @@
     position: relative;
 }
 
-.entry-item .item-title a::after {
+.entry-item .item-header .item-title a::after {
     content: "";
     position: absolute;
     inset: 0;

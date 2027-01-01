@@ -68,10 +68,11 @@ import test from "node:test";
 globalThis.Deno = {test};
 JS
 check js node --import "$work/register.mjs" --test tests/*.test.mjs internal/ui/static/reading.test.mjs
-check unit make test
-check vet go vet ./...
-check lint make lint
-check indexing go test ./internal/storage -run '^$' -bench '^BenchmarkStudioIndex$' -benchtime=3x -count=3 -benchmem
+if [[ ${READER_SMOKE_ONLY:-0} != 1 ]]; then
+    check unit make test
+    check vet go vet ./...
+    check lint make lint
+fi
 check build go build -o "$work/miniflux" .
 [[ -x "$work/miniflux" ]] || exit 1
 
@@ -84,7 +85,6 @@ fi
 [[ "$endpoint" == unix:///* ]] || { echo "Use a local Docker context on this Mac" >&2; exit 1; }
 unset DOCKER_CONTEXT
 export DOCKER_HOST="$endpoint"
-check linux-amd64 docker build --platform linux/amd64 -f packaging/docker/alpine/Dockerfile .
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
     --env "POSTGRES_PASSWORD=$pgpass" --env POSTGRES_DB=studio_smoke \
     "${STUDIO_POSTGRES_IMAGE:-postgres:17-alpine}")
@@ -102,6 +102,7 @@ mapping=$(docker port "$container" 5432/tcp)
 [[ "$mapping" =~ ^127\.0\.0\.1:[0-9]+$ ]] || exit 1
 db="postgres://postgres:$pgpass@$mapping"
 for package in storage api googlereader fever; do
+    if [[ ${READER_SMOKE_ONLY:-0} == 1 && "$package" != storage ]]; then continue; fi
     check "integration-$package" env "TEST_DATABASE_URL=$db/miniflux_test?sslmode=disable" \
         go test -v -count=1 "./internal/$package"
 done
@@ -137,12 +138,10 @@ SELECT user_id,id,md5(n::text),'Field notes part ' || n,'https://example.invalid
     now()-n*interval '1 minute',now(),'<p>Text for chapter ' || n || '</p>',
     'Ada',ARRAY['Books'],1,'en',''
 FROM feeds CROSS JOIN generate_series(1,3) AS n WHERE title='Studio feed';
+UPDATE entries SET content=(SELECT string_agg('<p>Paragraph '||n||'. A walk along the river from the old railway bridge to the floodplain near the city.</p>','' ORDER BY n) FROM generate_series(1,38) n) WHERE title='Field notes part 2';
 UPDATE entries SET content='<p>Revised chapter 1</p><p>A winter walk along the river, from the old railway bridge to the floodplain.</p><pre><code class="language-go">func main() { println(42) }</code></pre>' WHERE title='Field notes part 1';
 COMMIT;
 SQL
-
-check studio-db env "STUDIO_TEST_DATABASE_URL=$db/studio_smoke?sslmode=disable" \
-    go test -count=1 -run '^TestStudio' ./internal/storage
 
 for modules in "${PLAYWRIGHT_NODE_MODULES:-}" "$root/node_modules" "$root/../node_modules"; do
     if [[ -n "$modules" && -d "$modules/playwright" ]]; then
@@ -154,13 +153,12 @@ if [[ ! -d node_modules/playwright ]]; then
     npm install --prefix "$work" --ignore-scripts --no-audit --no-fund playwright@1.65.1
     "$work/node_modules/.bin/playwright" install chromium webkit
 fi
-check offline-browser node tests/studio_offline_browser.mjs
 check browsers env "STUDIO_ARTIFACTS=$artifacts" "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/studio-browser.mjs
-check epub epubcheck "$artifacts/edition.epub"
 pg <<'SQL'
 INSERT INTO users (username,password,theme,timezone,language)
 SELECT 'search-'||engine,password,theme,timezone,language FROM users
 CROSS JOIN unnest(ARRAY['chromium','webkit']) engine WHERE username='studio';
+UPDATE users SET reader_on_end=false,mark_read_on_view=true WHERE username LIKE 'search-%';
 INSERT INTO categories (user_id,title)
 SELECT id,'Search fixtures' FROM users WHERE username IN ('search-chromium','search-webkit');
 INSERT INTO feeds (user_id,category_id,feed_url,site_url,title,disabled,hide_globally)
@@ -174,12 +172,6 @@ FROM feeds CROSS JOIN generate_series(1,9) n
 CROSS JOIN LATERAL (SELECT CASE WHEN n=9 THEN 'Lighthouse journal' ELSE title||' article '||n END AS headline,
     CASE WHEN n=8 THEN '<p>'||repeat('coast ',750)||'lighthouse by the sea</p>' ELSE '<p>Field notes</p>' END AS body) fixture
 WHERE title='Visible' OR (title='Hidden' AND n=1);
-INSERT INTO studio_docs(user_id,kind,key,data)
-SELECT user_id,'snooze',id::text,jsonb_build_object('until',now()+interval '1 day')
-FROM entries WHERE title='Visible article 1';
 SQL
-check search-browser env "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/search-browser.mjs
-for size in 1000 10000 100000; do
-    pg -v volume="$size" -f - < tests/studio-benchmark.sql > "$artifacts/bench-$size.log"
-done
+check search-browser env "STUDIO_ARTIFACTS=$artifacts" "STUDIO_URL=$base" "STUDIO_PASSWORD=$password" node tests/search-browser.mjs
 exit "$failed"

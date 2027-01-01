@@ -308,7 +308,7 @@
 
     function retry() {
         S.csrf = "";
-        if (navigator.onLine) S.toast(t("Changes pending","Modifiche in attesa"),t("Retry","Riprova"),sync);
+        if (!document.hidden && navigator.onLine) S.toast(t("Changes pending","Modifiche in attesa"),t("Retry","Riprova"),sync);
     }
 
     async function write(action, data, metadata) {
@@ -318,6 +318,7 @@
         await transaction(true, tables => {
             tables.account.put(uuid(),"revision");
             tables.outbox.add({action,body});
+            if (action === "activity") return;
             if (action === "state") {
                 if (body.starred) tables.documents.put({kind:"expand",key:String(body.id),value:true});
                 else if (body.starred === false) tables.documents.delete(["expand",String(body.id)]);
@@ -330,7 +331,7 @@
             else tables.documents.put({kind:body.kind,key:body.key,value:body.value});
         });
         changed();
-        exclusive(replay).catch(retry);
+        if (!document.hidden && navigator.onLine) exclusive(replay).catch(retry);
     }
 
     async function putEntry(entry, important) {
@@ -435,7 +436,7 @@
 
     let syncing;
     function sync(force = true) {
-        if (!owner) return;
+        if (!owner || document.hidden || !navigator.onLine) return;
         syncing ??= (async () => {
             await identify();
             await exclusive(replay);

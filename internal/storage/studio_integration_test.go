@@ -5,6 +5,7 @@ package storage
 
 import (
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"testing"
 	"time"
@@ -71,5 +72,51 @@ func TestPurgeReaderNotes(t *testing.T) {
 	var ok bool
 	if err := db.QueryRow(`SELECT count(*)=3 AND count(*) FILTER(WHERE user_id=$1 AND kind IN ('bookmark','purge_notes'))=2 AND count(*) FILTER(WHERE user_id=$2 AND kind='note')=1 FROM studio_docs WHERE user_id IN ($1,$2)`, uid, other).Scan(&ok); err != nil || !ok {
 		t.Fatal(err, ok)
+	}
+}
+
+func TestReaderStatistics(t *testing.T) {
+	db := openTestDatabase(t)
+	uid, feed := createTestFeed(t, db)
+	other := createTestUser(t, db)
+	s := NewStorage(db)
+	if _, err := db.Exec("UPDATE users SET timezone='Europe/Rome' WHERE id=$1", uid); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := db.QueryRow(`INSERT INTO entries(user_id,feed_id,hash,title,url,published_at,created_at,changed_at)
+        VALUES($1,$2,'test','Story','https://example.org/',now(),now(),now()) RETURNING id`, uid, feed).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	command := StudioCommand{ID: id, ExpectedUserID: uid, Seconds: 10, Words: 345, Completed: true, Token: "offline", At: time.Date(2024, 12, 31, 23, 30, 0, 0, time.UTC)}
+	for _, token := range []string{"offline", "offline", "later"} {
+		command.Token = token
+		if _, err := s.StudioRequest(t.Context(), uid, "POST", "activity", nil, command); err != nil {
+			t.Fatal(err)
+		}
+		command.Completed = false
+	}
+	for _, tc := range []struct {
+		user   int64
+		period string
+		want   int
+	}{{uid, "2025-01", 1}, {uid, "2025", 1}, {uid, "2024", 0}, {other, "2025", 0}} {
+		result, err := s.studioRead(t.Context(), tc.user, "stats", url.Values{"period": {tc.period}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []struct {
+			Seconds, Words int
+			Completed      bool
+			Day            string
+		}
+		if err := json.Unmarshal(result.(json.RawMessage), &rows); err != nil || len(rows) != tc.want {
+			t.Fatal(err, rows)
+		}
+		for _, row := range rows {
+			if row.Seconds != 20 || row.Words != 345 || !row.Completed || row.Day != "2025-01-01" {
+				t.Fatal(row)
+			}
+		}
 	}
 }

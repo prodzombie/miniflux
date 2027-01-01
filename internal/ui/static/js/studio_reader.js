@@ -160,7 +160,7 @@
     }
 
     let manual = false, refreshTimer;
-    async function setState(item, values, automatic = false, undo = true) {
+    async function setState(item, values, automatic = false, undo = true, swipe = false) {
         const previous = describe(item);
         const id = previous.id;
         const key = values.status ? "status" : "starred";
@@ -175,7 +175,7 @@
             if (!S.article && unreadListNeedsRefresh()) {
                 refreshTimer = setTimeout(() => {
                     if (navigator.onLine && unreadListNeedsRefresh()) location.reload();
-                },undo ? 6000 : 50);
+                },swipe ? 6000 : 250);
             }
         }
         if (values.starred && local) {
@@ -193,7 +193,7 @@
     S.changeState = (item,values) => setState(item,values).catch(S.warn);
     S.swipe = (item,distance,article) => {
         if (article) return goToPage(distance < 0 ? "next" : "previous");
-        S.changeState(item,{status:describe(item).status === "read" ? "unread" : "read"});
+        setState(item,{status:describe(item).status === "read" ? "unread" : "read"},false,true,true).catch(S.warn);
     };
 
     function paint() {
@@ -456,7 +456,7 @@
 
     function shellList() {
         const params = new URLSearchParams(location.search);
-        const view = params.get("view") || (location.pathname.endsWith("/starred") ? "starred" : "unread");
+        const view = params.get("view") || location.pathname.match(/\/(starred|search)$/)?.[1] || "unread";
         const main = document.querySelector("main");
         const nav = document.querySelector(".primary-nav");
         nav.hidden = false;
@@ -472,7 +472,7 @@
             return;
         }
         const list = el("div",{class:"items"});
-        const search = el("input",{type:"search",placeholder:labels.search});
+        const search = el("input",{type:"search",placeholder:labels.search,value:params.get("q") || ""});
         function filter() {
             const rows = [...entries.values()].sort((a,b) => Date.parse(b.published)-Date.parse(a.published));
             list.replaceChildren();

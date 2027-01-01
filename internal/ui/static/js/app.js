@@ -484,7 +484,9 @@ function initializeMenus() {
     }
 
     document.addEventListener("click", closeOutside);
-    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("focusin", event => {
+        if (event.target.matches(":focus-visible")) closeOutside(event);
+    });
     document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
         const menu = document.querySelector(".actions-menu[open], .section-menu[open]");
